@@ -214,6 +214,9 @@ def _column_superset_match(gen_rows: list, exp_rows: list, exp_vars: list) -> bo
         return False
     gen_value_sets = [set(r.values()) for r in gen_rows]
     for exp_row in exp_rows:
+        if len(exp_row) != 1:
+            # SPARQL result rows omit unbound variables.
+            return False
         (exp_val,) = exp_row.values()
         if not any(exp_val in gen_vals for gen_vals in gen_value_sets):
             return False
