@@ -55,9 +55,9 @@ def _load_index():
         "nomic-ai/nomic-embed-text-v1.5", trust_remote_code=True, device=device
     )
     _embeddings  = torch.load(str(_EMBEDDINGS), map_location=device, weights_only=True)
-    with open(_URIS) as f:
+    with open(_URIS, encoding="utf-8") as f:
         _uris = json.load(f)
-    with open(_LABELS) as f:
+    with open(_LABELS, encoding="utf-8") as f:
         _labels = json.load(f)
 
 
