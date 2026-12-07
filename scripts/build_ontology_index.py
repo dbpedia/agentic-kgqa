@@ -146,9 +146,9 @@ def build_index():
     # Save index to data/
     print(f"\nSaving index to {DATA_DIR}/")
     torch.save(embeddings, str(EMBEDDINGS_PATH))
-    with open(URIS_PATH, "w") as f:
+    with open(URIS_PATH, "w", encoding="utf-8") as f:
         json.dump(uris, f)
-    with open(LABELS_PATH, "w") as f:
+    with open(LABELS_PATH, "w", encoding="utf-8") as f:
         json.dump(labels, f)
 
     print(f"\n{'='*60}")

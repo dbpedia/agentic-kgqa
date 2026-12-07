@@ -60,7 +60,7 @@ def _load_gold_cache_db26() -> dict:
               f"Run scripts/build_db26_gold.py to build it.")
         _gold_cache_db26 = {}
         return _gold_cache_db26
-    with open(GOLD_CACHE_DB26) as f:
+    with open(GOLD_CACHE_DB26, encoding="utf-8") as f:
         data = json.load(f)
     _gold_cache_db26 = {q["id"]: q["gold_result"] for q in data.get("questions", [])}
     return _gold_cache_db26
@@ -82,7 +82,7 @@ def _load_gold_cache_db25() -> dict:
               f"Run scripts/build_db25_gold.py to build it.")
         _gold_cache_db25 = {}
         return _gold_cache_db25
-    with open(GOLD_CACHE_DB25) as f:
+    with open(GOLD_CACHE_DB25, encoding="utf-8") as f:
         data = json.load(f)
     _gold_cache_db25 = {q["id"]: q["gold_result"] for q in data.get("questions", [])}
     return _gold_cache_db25
@@ -99,7 +99,7 @@ def _get_judge_client():
 # ─── Benchmark loader ─────────────────────────────────────────────────────────
 def load_benchmark(benchmark: str = "db26") -> list:
     path = BENCHMARK_DB26 if benchmark == "db26" else BENCHMARK_DB25
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = yaml.safe_load(f)
     questions = []
     for q in data.get("questions", []):
@@ -502,7 +502,7 @@ def evaluate_pipeline(
         },
         "results": results,
     }
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, default=str)
     print(f"\nResults saved to: {out_path}")
     return payload
