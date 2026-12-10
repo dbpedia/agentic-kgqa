@@ -19,6 +19,7 @@ from src.ontology_lookup import lookup_term
 from src import schema_introspector
 from src import query_executor as _query_executor
 from src import validator as _validator
+from src.sparql_client import execute as _sparql_execute
 
 dotenv.load_dotenv(override=True)
 
@@ -470,6 +471,36 @@ def _normalize_uri(uri: str) -> str:
     return f"{prefix}/resource/{ascii_resource}"
 
 
+def _resolve_uri(uri: str) -> str:
+    """Pick between a resource URI and its _normalize_uri() form.
+
+    The ASCII form is right for some titles (the data for
+    University_of_Hawaiʻi_at_Mānoa sits on University_of_Hawaii_at_Manoa) but
+    wrong for many others: Père_Lachaise_Cemetery, Zürich or Kraków hold the
+    data and their ASCII forms are label-only stubs, and characters with no
+    ASCII base (en dash, ø, Ł) are dropped, which yields URIs that do not
+    exist at all. When the two forms differ, keep the one with more triples
+    on the endpoint. If the endpoint cannot be reached, fall back to the
+    ASCII form as before.
+    """
+    normalized = _normalize_uri(uri)
+    if normalized == uri:
+        return uri
+    result = _sparql_execute(
+        f"SELECT ?s (COUNT(*) AS ?n) WHERE {{ VALUES ?s {{ <{uri}> <{normalized}> }} ?s ?p ?o }} GROUP BY ?s",
+        timeout=10,
+    )
+    if result.get("type") != "select":
+        return normalized
+    counts = {}
+    for row in result.get("rows", []):
+        try:
+            counts[row.get("s")] = int(row.get("n", 0))
+        except ValueError:
+            continue
+    return uri if counts.get(uri, 0) > counts.get(normalized, 0) else normalized
+
+
 def entity_linker_node(state: KGQAState, redis_el, client, model: Optional[str] = None) -> dict:
     """Entity Linker node: link entity mentions to DBpedia resource URIs via Redis.
 
@@ -484,7 +515,7 @@ def entity_linker_node(state: KGQAState, redis_el, client, model: Optional[str] 
 
     for entity in entities:
         if redis_el is None:
-            uri = _normalize_uri("http://dbpedia.org/resource/" + entity.replace(" ", "_"))
+            uri = _resolve_uri("http://dbpedia.org/resource/" + entity.replace(" ", "_"))
             linked[entity] = [{"uri": uri, "score": 1.0, "source": "heuristic"}]
             continue
 
@@ -495,14 +526,14 @@ def entity_linker_node(state: KGQAState, redis_el, client, model: Optional[str] 
                 uri = idx if isinstance(idx, str) else row.name
                 if not uri.startswith("http"):
                     uri = "http://dbpedia.org/resource/" + uri
-                uri = _normalize_uri(uri)
+                uri = _resolve_uri(uri)
                 entries.append({"uri": uri, "score": round(row["score"], 4), "source": "redis"})
             if question and len(entries) > 1:
                 entries = _disambiguate(client, question, entity, entries, model=model)
             linked[entity] = entries
             print(f"[ENTITY LINKER]   {entity} -> {entries[0]['uri']} (score={entries[0]['score']})")
         else:
-            uri = _normalize_uri("http://dbpedia.org/resource/" + entity.replace(" ", "_"))
+            uri = _resolve_uri("http://dbpedia.org/resource/" + entity.replace(" ", "_"))
             linked[entity] = [{"uri": uri, "score": 1.0, "source": "heuristic"}]
             print(f"[ENTITY LINKER]   {entity} -> {uri} (heuristic, redis miss)")
 
