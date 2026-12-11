@@ -29,6 +29,7 @@ Actions:
 """
 
 import re
+from collections import Counter
 
 from src.sparql_client import execute, needs_fix
 
@@ -37,7 +38,8 @@ UNFILTERED_PROBE_LIMIT = 30
 
 # Feature flag: two-hop probe chaining. When True, for num_hops>=2 questions
 # the Validator also resolves the intermediate entity (by executing just the
-# first-hop triple) and probes THAT entity too, not just the original subject.
+# first-hop triple in either direction) and probes THAT entity too, not just
+# the original subject.
 # Set to False to instantly revert to subject-only probing if this regresses
 # results -- no other code needs to change.
 ENABLE_TWO_HOP_PROBE_CHAINING = True
@@ -190,26 +192,32 @@ _FIRST_HOP_TRIPLE_RE = re.compile(
     r"\?(\w+)\s*\."                                  # object: a variable
 )
 
+_INCOMING_FIRST_HOP_TRIPLE_RE = re.compile(
+    r"\?(\w+)\s+"                                  # subject: an intermediate variable
+    r"<(http://dbpedia\.org/[^>]+)>\s+"             # predicate URI
+    r"<(http://dbpedia\.org/resource/[^>]+)>\s*\."  # object: known entity URI
+)
+
 
 def _find_intermediate_hops(sparql: str) -> list:
-    """Find first-hop triples whose object variable is later used as the
-    SUBJECT of another triple -- i.e. the variable is an intermediate hop,
-    not the final answer variable.
+    """Find edges between a known entity and a variable used as a subject
+    in another triple. The known entity can be on either side of the edge.
 
-    Returns [(subject_uri, predicate_uri, variable_name), ...]
+    Returns [(entity_uri, predicate_uri, variable_name, incoming), ...]
     """
-    first_hop_triples = _FIRST_HOP_TRIPLE_RE.findall(sparql)
-    if not first_hop_triples:
-        return []
-
-    subject_var_re = re.compile(r"\?(\w+)\s+<http://dbpedia\.org/")
-    vars_used_as_subject = set(subject_var_re.findall(sparql))
-
-    return [
-        (subj, pred, var)
-        for subj, pred, var in first_hop_triples
-        if var in vars_used_as_subject
+    subject_uses = Counter(re.findall(r"\?(\w+)\s+<http://dbpedia\.org/", sparql))
+    outgoing = [
+        (entity, pred, var, False)
+        for entity, pred, var in _FIRST_HOP_TRIPLE_RE.findall(sparql)
+        if subject_uses[var]
     ]
+    # The incoming edge itself contributes one subject use.
+    incoming = [
+        (entity, pred, var, True)
+        for var, pred, entity in _INCOMING_FIRST_HOP_TRIPLE_RE.findall(sparql)
+        if subject_uses[var] > 1
+    ]
+    return outgoing + incoming
 
 
 def _resolve_intermediate_entities(sparql: str) -> list:
@@ -226,10 +234,11 @@ def _resolve_intermediate_entities(sparql: str) -> list:
     hops = _find_intermediate_hops(sparql)
     resolved, seen = [], set()
 
-    for subj, pred, var in hops:
+    for entity, pred, var, incoming in hops:
+        triple = f"?{var} <{pred}> <{entity}>" if incoming else f"<{entity}> <{pred}> ?{var}"
         probe_query = f"""
 SELECT DISTINCT ?{var} WHERE {{
-  <{subj}> <{pred}> ?{var} .
+  {triple} .
 }}
 LIMIT 5
 """
