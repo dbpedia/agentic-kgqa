@@ -61,9 +61,25 @@ async def get_models():
 
 def _event_stream(question: str, model: str | None = None):
     """Generator that yields SSE events from the agent pipeline."""
-    for event_type, data in agent.answer_stream(question, model=model):
-        payload = json.dumps({"type": event_type, "data": data}, default=str)
-        yield f"event: {event_type}\ndata: {payload}\n\n"
+    try:
+        for event_type, data in agent.answer_stream(question, model=model):
+            payload = json.dumps(
+                {"type": event_type, "data": data},
+                default=str
+            )
+            yield f"event: {event_type}\ndata: {payload}\n\n"
+    except Exception as error:
+        logger.exception("Error while streaming answer")
+        message = (
+            "Insufficient API credits. Please check your OpenRouter account."
+            if getattr(error, "status_code", None) == 402
+            else "The AI service encountered an error. Please try again later."
+        )
+        payload = json.dumps({
+            "type": "agent_error",
+            "data": {"message": message}
+        })
+        yield f"event: agent_error\ndata: {payload}\n\n"
 
 
 @app.get("/stream")
@@ -430,6 +446,20 @@ function run() {
     es.close();
     btn.disabled = false;
   });
+
+  es.addEventListener('agent_error', e => {
+    const payload = JSON.parse(e.data);
+    const message = payload.data.message;
+
+    if (currentStep) finishStep(currentStep);
+
+    addStep('agent_error', 'Request failed', false);
+    setBody('agent_error', message);
+
+    es.close();
+    btn.disabled = false;
+});
+
 
   es.onerror = () => {
     es.close();
