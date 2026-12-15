@@ -189,13 +189,13 @@ def _extract_subjects(sparql: str) -> list:
 _FIRST_HOP_TRIPLE_RE = re.compile(
     r"<(http://dbpedia\.org/resource/[^>]+)>\s+"   # subject: literal entity URI
     r"<(http://dbpedia\.org/[^>]+)>\s+"             # predicate URI
-    r"\?(\w+)\s*\."                                  # object: a variable
+    r"\?(\w+)\s*(?=[.}])"  # object: a variable
 )
 
 _INCOMING_FIRST_HOP_TRIPLE_RE = re.compile(
     r"\?(\w+)\s+"                                  # subject: an intermediate variable
     r"<(http://dbpedia\.org/[^>]+)>\s+"             # predicate URI
-    r"<(http://dbpedia\.org/resource/[^>]+)>\s*\."  # object: known entity URI
+    r"<(http://dbpedia\.org/resource/[^>]+)>\s*(?=[.}])"  # object: known entity URI
 )
 
 
