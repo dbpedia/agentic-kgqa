@@ -30,10 +30,19 @@ class RedisEntityLinking:
             raise
     
     def calculate_redirect(self, source):
-        result = self.redis_redir.get(source)
-        if result is None:
-            return source if isinstance(source, str) else source.decode('utf-8')
-        return self.calculate_redirect(result)
+        """Follow redirects to the final target.
+
+        Iterative, and stops at the last entity before a cycle, so a redirect
+        loop in the dump (A -> B -> A, or A -> A) cannot recurse forever.
+        """
+        source = source if isinstance(source, str) else source.decode('utf-8')
+        seen = {source}
+        while True:
+            target = self.redis_redir.get(source)
+            if target is None or target in seen:
+                return source
+            seen.add(target)
+            source = target
     
     def query(self, surface_form):
         raw = self.redis_forms.hgetall(surface_form)
