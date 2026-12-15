@@ -317,7 +317,8 @@ def _extract_json(text):
 def _extract_sparql(text):
     """Extract SPARQL query from LLM response text."""
     # Try code block first
-    match = re.search(r"```(?:sparql)?\s*(.*?)\s*```", text, re.DOTALL)
+    # The fence tag varies by model: sparql, SPARQL, sql, rq.
+    match = re.search(r"```(?:sparql|sql|rq)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
     if match:
         return match.group(1).strip()
     # Otherwise strip explanation lines and return the rest
