@@ -293,6 +293,13 @@ def evaluate_pipeline(
     benchmark: str = "db26",
 ) -> dict:
     """Run the full pipeline on n questions and compute P/R/F1."""
+    # Normalise before anything uses it: load_benchmark, the gold cache choice
+    # and the output file name all compare against lowercase names, and any
+    # other value silently fell back to DB25.
+    benchmark = benchmark.strip().lower()
+    if benchmark not in ("db25", "db26"):
+        raise ValueError(f"Unknown benchmark {benchmark!r}: expected 'db25' or 'db26'")
+
     from src.agent import KGQAAgent, build_graph
     from src.entity_linking import RedisEntityLinking
 
