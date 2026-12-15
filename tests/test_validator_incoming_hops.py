@@ -58,6 +58,20 @@ class IntermediateHopTests(unittest.TestCase):
 
         self.assertIn(f"{edge} .", execute.call_args.args[0])
 
+    def test_first_hop_can_end_the_group_without_a_period(self):
+        entity = f"{RESOURCE}Denali"
+        predicate = f"{PROPERTY}parentPeak"
+        for incoming, edge in [
+            (True, f"?peak <{predicate}> <{entity}>"),
+            (False, f"<{entity}> <{predicate}> ?peak"),
+        ]:
+            with self.subTest(incoming=incoming):
+                query = f"SELECT ?country WHERE {{ ?peak <{PROPERTY}country> ?country . {edge} }}"
+                self.assertEqual(
+                    validator._find_intermediate_hops(query),
+                    [(entity, predicate, "peak", incoming)],
+                )
+
     def test_single_incoming_edge_does_not_trigger_an_intermediate_probe(self):
         sparql = f"SELECT ?peak WHERE {{ ?peak <{PROPERTY}parentPeak> <{RESOURCE}Denali> . }}"
         with patch.object(validator, "execute") as execute:
