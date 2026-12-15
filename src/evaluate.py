@@ -14,6 +14,7 @@ Usage:
 import json
 import os
 import re
+import statistics
 import sys
 import urllib.parse
 import urllib.request
@@ -366,6 +367,9 @@ def evaluate_pipeline(
                 "precision": 0.0, "recall": 0.0, "f1": 0.0,
                 "comparison": {}, "gen_result": {}, "exp_result": {},
             })
+            # Count the errored question as 0 steps, as avg_steps does, so the
+            # median is taken over the same questions as every other metric.
+            steps_list.append(0)
             continue
 
         print(f"  exec_attempts={exec_attempts}  exec_fallback={exec_fallback}  "
@@ -446,9 +450,7 @@ def evaluate_pipeline(
     avg_steps = round(total_steps     / total, 2) if total else 0.0
 
     # Median and mode of steps
-    sorted_steps   = sorted(steps_list)
-    mid            = total // 2
-    median_steps   = sorted_steps[mid] if total % 2 != 0 else (sorted_steps[mid - 1] + sorted_steps[mid]) / 2
+    median_steps   = statistics.median(steps_list) if steps_list else 0
     freq           = {}
     for s in steps_list:
         freq[s] = freq.get(s, 0) + 1
