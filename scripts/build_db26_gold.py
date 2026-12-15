@@ -72,7 +72,7 @@ def main():
     print(f"Endpoint: {ENDPOINT}  (timeout={TIMEOUT}s)")
     print("=" * 70)
 
-    with open(QUESTIONS_FILE) as f:
+    with open(QUESTIONS_FILE, encoding="utf-8") as f:
         data = yaml.safe_load(f)
 
     questions = data["questions"]
@@ -121,7 +121,7 @@ def main():
         "timeout":   TIMEOUT,
         "questions": results,
     }
-    with open(OUTPUT_FILE, "w") as f:
+    with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
         json.dump(output, f, indent=2)
 
     print(f"\n{'='*70}")
