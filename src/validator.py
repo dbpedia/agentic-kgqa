@@ -54,6 +54,11 @@ ENABLE_TYPE_AWARE_PROBE_FILTERING = True
 
 # ─── Agentic Probe ────────────────────────────────────────────────────────────
 
+class ProbeQueryError(Exception):
+    """A probe query failed (timeout, HTTP error), so nothing is known about
+    the subject -- as opposed to a probe that ran and found no properties."""
+
+
 def _probe_keyword(subject: str, concept: str, require_uri_value: bool = False) -> list:
     """Stage 1: keyword-filtered dbp: probe for a single subject x concept pair.
 
@@ -98,7 +103,13 @@ LIMIT {UNFILTERED_PROBE_LIMIT}
 
 
 def _extract_props(result: dict) -> list:
-    """Extract deduplicated (uri, value) pairs from a SPARQL SELECT result."""
+    """Extract deduplicated (uri, value) pairs from a SPARQL SELECT result.
+
+    Raises ProbeQueryError for an error result, so a failed probe is not
+    mistaken for a subject that has no matching properties.
+    """
+    if result["type"] == "error":
+        raise ProbeQueryError(result.get("message", ""))
     props = []
     seen  = set()
     if result["type"] == "select":
@@ -112,12 +123,16 @@ def _extract_props(result: dict) -> list:
     return props
 
 
-def _probe_dbpedia(subjects: list, concepts: list, uri_required_subjects: set = None) -> dict:
+def _probe_dbpedia(subjects: list, concepts: list, uri_required_subjects: set = None,
+                   errors: list = None) -> dict:
     """Run the two-stage probe for every subject x concept pair.
 
     uri_required_subjects: optional set of subject URIs for which only
     URI-valued properties should be surfaced (see _probe_keyword). Subjects
     not in this set are probed normally with no value-type restriction.
+
+    errors: optional list; the message of every probe query that failed is
+    appended to it, so the caller can tell "found nothing" from "could not look".
 
     Returns: {subject: {concept: [(property_uri, sample_value), ...]}}
     """
@@ -129,17 +144,23 @@ def _probe_dbpedia(subjects: list, concepts: list, uri_required_subjects: set = 
         for concept in concepts:
             print(f"  [VALIDATOR:PROBE] subject={subject.split('/')[-1]} concept='{concept}'" +
                   ("  (URI-valued only)" if require_uri else ""))
-            props = _probe_keyword(subject, concept, require_uri_value=require_uri)
-            if props:
-                for p, o in props:
-                    print(f"  [VALIDATOR:PROBE]   found {p.split('/')[-1]} = {str(o)[:40]}")
-            else:
-                print(f"  [VALIDATOR:PROBE]   keyword probe found nothing, trying unfiltered fallback...")
-                props = _probe_unfiltered(subject, require_uri_value=require_uri)
+            try:
+                props = _probe_keyword(subject, concept, require_uri_value=require_uri)
                 if props:
-                    print(f"  [VALIDATOR:PROBE]   unfiltered probe found {len(props)} properties")
+                    for p, o in props:
+                        print(f"  [VALIDATOR:PROBE]   found {p.split('/')[-1]} = {str(o)[:40]}")
                 else:
-                    print(f"  [VALIDATOR:PROBE]   unfiltered probe also found nothing")
+                    print(f"  [VALIDATOR:PROBE]   keyword probe found nothing, trying unfiltered fallback...")
+                    props = _probe_unfiltered(subject, require_uri_value=require_uri)
+                    if props:
+                        print(f"  [VALIDATOR:PROBE]   unfiltered probe found {len(props)} properties")
+                    else:
+                        print(f"  [VALIDATOR:PROBE]   unfiltered probe also found nothing")
+            except ProbeQueryError as e:
+                print(f"  [VALIDATOR:PROBE]   probe query failed: {str(e)[:60]}")
+                if errors is not None:
+                    errors.append(str(e))
+                continue
             if props:
                 subject_found[concept] = props
         if subject_found:
@@ -295,7 +316,7 @@ def validate(state: dict) -> dict:
     # Rule 3: endpoint down
     if result.get("type") == "error":
         msg = result.get("message", "").lower()
-        if any(k in msg for k in ["timeout", "connection", "refused", "urlopen"]):
+        if any(k in msg for k in ["timeout", "timed out", "connection", "refused", "urlopen"]):
             print(f"[VALIDATOR] Endpoint unavailable. Action: GIVE_UP")
             return {**state,
                     "validator_action":   "give_up",
@@ -328,10 +349,23 @@ def validate(state: dict) -> dict:
                 "probe_results":      state.get("probe_results", {}),
                 "validator_attempts": validator_attempts + 1}
 
+    probe_errors = []
     probe_results = _probe_dbpedia(
         subjects, concepts,
-        uri_required_subjects=original_subjects if (ENABLE_TYPE_AWARE_PROBE_FILTERING and state.get("num_hops", 1) >= 2) else None
+        uri_required_subjects=original_subjects if (ENABLE_TYPE_AWARE_PROBE_FILTERING and state.get("num_hops", 1) >= 2) else None,
+        errors=probe_errors,
     )
+
+    if not probe_results and probe_errors:
+        # Probe queries failed, so we learned nothing about the subjects.
+        # Do not fall through to dead URI detection: an empty result here
+        # does not mean the URIs have no properties.
+        print(f"[VALIDATOR] Probe queries failed. Action: GIVE_UP")
+        return {**state,
+                "validator_action":   "give_up",
+                "validator_reason":   f"probe queries failed: {probe_errors[0][:80]}",
+                "probe_results":      {},
+                "validator_attempts": validator_attempts + 1}
 
     if not probe_results:
         # Rule 4.5: dead URI detection
