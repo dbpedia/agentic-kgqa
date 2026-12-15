@@ -53,10 +53,10 @@ def run(sparql: str) -> dict:
 
     Returns:
         {
-            "sparql":    final SPARQL string that was executed,
-            "result":    result dict from sparql_client,
+            "sparql":    swapped SPARQL if the dbo->dbp fallback succeeded, otherwise the original SPARQL,
+            "result":    result dict corresponding to the returned SPARQL,
             "attempts":  number of execution attempts (1 or 2),
-            "fallback":  None | "dbo_to_dbp",
+            "fallback":  "dbo_to_dbp" if the fallback succeeded, else None,
         }
     """
     print(f"\n[EXECUTOR] Executing initial query...")
@@ -81,5 +81,5 @@ def run(sparql: str) -> dict:
         print(f"[EXECUTOR] dbo->dbp swap succeeded: {_summarise(swap_result)}")
         return {"sparql": swapped, "result": swap_result, "attempts": 2, "fallback": "dbo_to_dbp"}
 
-    print(f"[EXECUTOR] dbo->dbp swap also failed ({reason2}). Passing to Validator.")
-    return {"sparql": swapped, "result": swap_result, "attempts": 2, "fallback": "dbo_to_dbp"}
+    print(f"[EXECUTOR] dbo->dbp swap also failed ({reason2}). Returning original query to Validator.")
+    return {"sparql": sparql, "result": result, "attempts": 2, "fallback": None}
