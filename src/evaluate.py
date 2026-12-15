@@ -205,22 +205,22 @@ def _is_single_numeric(rows: list):
 
 
 def _column_superset_match(gen_rows: list, exp_rows: list, exp_vars: list) -> bool:
-    """True if gen_rows contains all exp_rows values when gold has exactly one variable.
+    """True if one generated column holds exactly gold's values when gold has one variable.
 
     Handles cases where our query returns the correct entity/value plus extra
     supplementary columns -- the extra column is added information, not a wrong answer.
+    Values are compared as sets, like the rest of the result-set comparison, so
+    duplicate rows on either side do not matter, but a generated row whose answer
+    column holds a wrong value does.
     """
     if len(exp_vars) != 1 or not exp_rows:
         return False
-    gen_value_sets = [set(r.values()) for r in gen_rows]
-    for exp_row in exp_rows:
-        if len(exp_row) != 1:
-            # SPARQL result rows omit unbound variables.
-            return False
-        (exp_val,) = exp_row.values()
-        if not any(exp_val in gen_vals for gen_vals in gen_value_sets):
-            return False
-    return len(gen_rows) == len(exp_rows)
+    if any(len(exp_row) != 1 for exp_row in exp_rows):
+        # SPARQL result rows omit unbound variables.
+        return False
+    gold = {next(iter(exp_row.values())) for exp_row in exp_rows}
+    gen_columns = {col for row in gen_rows for col in row}
+    return any({row.get(col) for row in gen_rows} == gold for col in gen_columns)
 
 
 def _result_set_match(gen: dict, exp: dict) -> bool:
