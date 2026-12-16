@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+from asyncio.log import logger
 import os
 import redis
 import pandas as pd
@@ -16,6 +17,12 @@ class RedisEntityLinking:
         self.redis_forms = redis.Redis(host=self.host, port=self.port, password=self.password, db=0, decode_responses=True)
         self.redis_redir = redis.Redis(host=self.host, port=self.port, password=self.password, db=1, decode_responses=True)
         
+        if not self.host:
+            raise ValueError(
+                "Redis not configured (NEF_REDIS_HOST unset); "
+                "entity linking will use direct URI construction."
+            )
+
         # Test connection
         try:
             if self.redis_forms.ping() and self.redis_redir.ping():
