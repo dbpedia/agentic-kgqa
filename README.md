@@ -98,6 +98,18 @@ All queries go to `http://research.liberai.org:7878/sparql`. To point at a diffe
 endpoint, update the `ENDPOINT` constant in `src/sparql_client.py`, `src/evaluate.py`,
 `scripts/build_db26_gold.py`, and `scripts/build_db25_gold.py`.
 
+**Alternative: pip + venv**
+```bash
+python3.13 -m venv .venv && source .venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cpu   # optional: CPU-only torch
+pip install -r requirements.txt
+```
+
+> Note: `transformers>=5.17` removed `get_extended_attention_mask`, which the Nomic
+> Embed remote code still calls. Installing unpinned packages fails in
+> `build_ontology_index.py` with `AttributeError: 'NomicBertModel' object has no
+> attribute 'get_extended_attention_mask'`. Use the pinned versions above.
+
 ---
 
 ## Run It
