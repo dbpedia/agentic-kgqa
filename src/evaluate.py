@@ -18,6 +18,7 @@ import sys
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import dotenv
@@ -191,17 +192,19 @@ def compare_sparql(generated: str, expected: str, client) -> dict:
 
 # ─── Metrics ──────────────────────────────────────────────────────────────────
 
-def _is_single_numeric(rows: list):
-    """If result is exactly one row with one numeric value, return it as float."""
+def _single_numeric_magnitude(rows: list):
+    """Return the exact magnitude of a single finite numeric result, or None."""
     if len(rows) != 1:
         return None
     values = list(rows[0].values())
     if len(values) != 1:
         return None
     try:
-        return float(values[0])
-    except (TypeError, ValueError):
+        value = Decimal(values[0])
+    except (InvalidOperation, TypeError, ValueError):
         return None
+    # Unlike abs(), copy_abs() does not round to the decimal context precision.
+    return value.copy_abs() if value.is_finite() else None
 
 
 def _column_superset_match(gen_rows: list, exp_rows: list, exp_vars: list) -> bool:
@@ -241,10 +244,10 @@ def _result_set_match(gen: dict, exp: dict) -> bool:
             return False  # both empty = both failed, not a match
         if g == e:
             return True
-        g_num = _is_single_numeric(g_rows)
-        e_num = _is_single_numeric(e_rows)
+        g_num = _single_numeric_magnitude(g_rows)
+        e_num = _single_numeric_magnitude(e_rows)
         if g_num is not None and e_num is not None:
-            return abs(g_num) == abs(e_num)
+            return g_num == e_num
         if _column_superset_match(g_rows, e_rows, exp.get("vars", [])):
             return True
         return False
@@ -269,9 +272,9 @@ def _prf(gen: dict, exp: dict) -> tuple:
             return 0.0, 0.0, 0.0
         if g == e:
             return 1.0, 1.0, 1.0
-        g_num = _is_single_numeric(g_rows)
-        e_num = _is_single_numeric(e_rows)
-        if g_num is not None and e_num is not None and abs(g_num) == abs(e_num):
+        g_num = _single_numeric_magnitude(g_rows)
+        e_num = _single_numeric_magnitude(e_rows)
+        if g_num is not None and e_num is not None and g_num == e_num:
             return 1.0, 1.0, 1.0
         if _column_superset_match(g_rows, e_rows, exp.get("vars", [])):
             return 1.0, 1.0, 1.0
