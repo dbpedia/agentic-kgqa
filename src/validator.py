@@ -51,8 +51,20 @@ ENABLE_TWO_HOP_PROBE_CHAINING = True
 # a literal). Set to False to instantly revert -- no other code needs to change.
 ENABLE_TYPE_AWARE_PROBE_FILTERING = True
 
+# Feature flag: reverse-direction probing. When True, the Validator also probes
+# incoming dbp: properties (?s ?p <entity>) for entities appearing in object
+# position in the failing query, and falls back to incoming probing when
+# outgoing probing finds nothing matching the concept. Set to False to
+# instantly revert to subject-only probing -- no other code needs to change.
+ENABLE_REVERSE_PROBING = True
+
 
 # ─── Agentic Probe ────────────────────────────────────────────────────────────
+
+def _extract_keywords(concept: str) -> list:
+    """Extract lowercase alphanumeric tokens (>2 chars) safe for SPARQL CONTAINS."""
+    return [w.lower() for w in re.findall(r"[A-Za-z0-9]+", concept) if len(w) > 2]
+
 
 def _probe_keyword(subject: str, concept: str, require_uri_value: bool = False) -> list:
     """Stage 1: keyword-filtered dbp: probe for a single subject x concept pair.
@@ -92,6 +104,46 @@ SELECT DISTINCT ?p ?o WHERE {{
   <{subject}> ?p ?o .
   FILTER(STRSTARTS(STR(?p), "http://dbpedia.org/property/"))
   {uri_filter}}}
+LIMIT {UNFILTERED_PROBE_LIMIT}
+"""
+    return _extract_props(execute(query, timeout=10))
+
+
+def _probe_reverse_keyword(entity: str, concept: str) -> list:
+    """Stage 1 (reverse): keyword-filtered incoming dbp: probe (?s ?p <entity>).
+
+    Uses GROUP BY ?p with SAMPLE(?s) so high-degree entities return up to 10
+    distinct predicates rather than duplicate subjects for a single predicate.
+    """
+    keywords = _extract_keywords(concept)
+    if not keywords:
+        return []
+
+    filter_parts = " || ".join(
+        f'CONTAINS(LCASE(STR(?p)), "{kw}")' for kw in keywords
+    )
+    query = f"""
+SELECT ?p (SAMPLE(?s) AS ?o) WHERE {{
+  ?s ?p <{entity}> .
+  FILTER(ISURI(?s))
+  FILTER(STRSTARTS(STR(?p), "http://dbpedia.org/property/"))
+  FILTER({filter_parts})
+}}
+GROUP BY ?p
+LIMIT 10
+"""
+    return _extract_props(execute(query, timeout=10))
+
+
+def _probe_reverse_unfiltered(entity: str) -> list:
+    """Stage 2 (reverse) fallback: list distinct incoming dbp: properties for an entity."""
+    query = f"""
+SELECT ?p (SAMPLE(?s) AS ?o) WHERE {{
+  ?s ?p <{entity}> .
+  FILTER(ISURI(?s))
+  FILTER(STRSTARTS(STR(?p), "http://dbpedia.org/property/"))
+}}
+GROUP BY ?p
 LIMIT {UNFILTERED_PROBE_LIMIT}
 """
     return _extract_props(execute(query, timeout=10))
@@ -147,13 +199,62 @@ def _probe_dbpedia(subjects: list, concepts: list, uri_required_subjects: set = 
     return found
 
 
-def _format_probe_context(probe_results: dict) -> str:
+def _probe_dbpedia_reverse(
+    entities: list,
+    concepts: list,
+    allow_unfiltered: set = None,
+    skip_pairs: set = None,
+) -> dict:
+    """Run the two-stage reverse probe (?s ?p <entity>) for entity x concept pairs.
+
+    allow_unfiltered: set of entity URIs allowed to fall back to Stage 2
+    unfiltered reverse probing when Stage 1 keyword probing finds nothing.
+    Entities outside this set run Stage 1 keyword probing only, avoiding noisy
+    unfiltered dumps when outgoing properties already exist.
+
+    skip_pairs: optional set of (entity, concept) pairs to skip (e.g. when
+    outgoing Stage 1 already matched that pair).
+
+    Returns: {entity: {concept: [(property_uri, sample_subject_uri), ...]}}
+    """
+    allow_unfiltered = allow_unfiltered or set()
+    skip_pairs = skip_pairs or set()
+    found = {}
+    for entity in entities:
+        entity_found = {}
+        unfiltered_cached = None
+        for concept in concepts:
+            if (entity, concept) in skip_pairs:
+                continue
+            print(f"  [VALIDATOR:PROBE:REV] object={entity.split('/')[-1]} concept='{concept}'")
+            props = _probe_reverse_keyword(entity, concept)
+            if props:
+                for p, s in props:
+                    print(f"  [VALIDATOR:PROBE:REV]   found ?s {p.split('/')[-1]} <obj> (ex: {str(s)[:40]})")
+            elif entity in allow_unfiltered:
+                print(f"  [VALIDATOR:PROBE:REV]   reverse keyword probe found nothing, trying unfiltered reverse fallback...")
+                if unfiltered_cached is None:
+                    unfiltered_cached = _probe_reverse_unfiltered(entity)
+                props = unfiltered_cached
+                if props:
+                    print(f"  [VALIDATOR:PROBE:REV]   unfiltered reverse probe found {len(props)} properties")
+                else:
+                    print(f"  [VALIDATOR:PROBE:REV]   unfiltered reverse probe also found nothing")
+            if props:
+                entity_found[concept] = props
+        if entity_found:
+            found[entity] = entity_found
+    return found
+
+
+def _format_probe_context(probe_results: dict, reverse_probe_results: dict = None) -> str:
     """Format probe results for the Query Builder retry prompt.
 
-    Grouped by subject first so the LLM can see which property belongs to
-    which entity.
+    Grouped by entity first so the LLM can see which property belongs to
+    which entity and in which triple direction (outgoing vs. incoming).
     """
-    if not probe_results:
+    reverse_probe_results = reverse_probe_results or {}
+    if not probe_results and not reverse_probe_results:
         return ""
     out = "\nACTUAL DBpedia properties found via live probe (use these instead of guessing):\n"
     for subject, by_concept in probe_results.items():
@@ -161,12 +262,25 @@ def _format_probe_context(probe_results: dict) -> str:
         out += f'  Subject <{subject}> ("{subject_name}"):\n'
         seen = set()
         for concept, props in by_concept.items():
+            fresh = [(p, o) for p, o in props if p.split("/")[-1] not in seen]
+            if not fresh:
+                continue
             out += f'    Concept "{concept}":\n'
-            for p, o in props:
-                name = p.split("/")[-1]
-                if name not in seen:
-                    seen.add(name)
-                    out += f"      - {p}  (example value: {str(o)[:60]})\n"
+            for p, o in fresh:
+                seen.add(p.split("/")[-1])
+                out += f"      - {p}  (example value: {str(o)[:60]})\n"
+    for obj_entity, by_concept in reverse_probe_results.items():
+        obj_name = obj_entity.split("/")[-1].replace("_", " ")
+        out += f'  Object <{obj_entity}> ("{obj_name}") -- INCOMING (?s <predicate> <{obj_entity}>):\n'
+        seen = set()
+        for concept, props in by_concept.items():
+            fresh = [(p, s) for p, s in props if p.split("/")[-1] not in seen]
+            if not fresh:
+                continue
+            out += f'    Concept "{concept}":\n'
+            for p, sample_s in fresh:
+                seen.add(p.split("/")[-1])
+                out += f"      - ?s <{p}> <{obj_entity}>  (example subject: {str(sample_s)[:60]})\n"
     return out
 
 
@@ -180,6 +294,27 @@ def _extract_subjects(sparql: str) -> list:
             seen.add(u)
             result.append(u)
     return result
+
+
+_OBJECT_ENTITY_RE = re.compile(
+    r"(?:\?\w+|<[^>]+>|;)\s+"
+    r"(?:<[^>]+>|\ba\b)\s+"
+    r"<(http://dbpedia\.org/resource/[^>]+)>"
+)
+
+_SUBJECT_ENTITY_RE = re.compile(
+    r"(?:^|[{.\n])\s*<(http://dbpedia\.org/resource/[^>]+)>\s+(?:<[^>]+>|\ba\b)"
+)
+
+
+def _extract_object_entities(sparql: str) -> set:
+    """Extract DBpedia resource URIs that appear in triple object position."""
+    return set(_OBJECT_ENTITY_RE.findall(sparql))
+
+
+def _extract_subject_entities(sparql: str) -> set:
+    """Extract DBpedia resource URIs that appear in triple subject position."""
+    return set(_SUBJECT_ENTITY_RE.findall(sparql))
 
 
 # ─── Two-hop probe chaining ────────────────────────────────────────────────────
@@ -328,12 +463,72 @@ def validate(state: dict) -> dict:
                 "probe_results":      state.get("probe_results", {}),
                 "validator_attempts": validator_attempts + 1}
 
-    probe_results = _probe_dbpedia(
-        subjects, concepts,
-        uri_required_subjects=original_subjects if (ENABLE_TYPE_AWARE_PROBE_FILTERING and state.get("num_hops", 1) >= 2) else None
+    uri_required = (
+        original_subjects
+        if (ENABLE_TYPE_AWARE_PROBE_FILTERING and state.get("num_hops", 1) >= 2)
+        else None
     )
 
-    if not probe_results:
+    if ENABLE_REVERSE_PROBING:
+        object_entities = _extract_object_entities(sparql)
+        subject_entities = _extract_subject_entities(sparql)
+        object_only = object_entities - subject_entities
+
+        outgoing_subjects = [s for s in subjects if s not in object_only]
+        probe_results = (
+            _probe_dbpedia(outgoing_subjects, concepts, uri_required_subjects=uri_required)
+            if outgoing_subjects
+            else {}
+        )
+
+        # Skip reverse probing on (subject, concept) pairs that already matched
+        # a keyword on the outgoing side, unless the entity also appears as an object.
+        skip_reverse_pairs = set()
+        for subj, by_concept in probe_results.items():
+            if subj in object_entities:
+                continue
+            for concept, props in by_concept.items():
+                kws = _extract_keywords(concept)
+                if kws and any(
+                    any(kw in p.split("/")[-1].lower() for kw in kws) for p, _ in props
+                ):
+                    skip_reverse_pairs.add((subj, concept))
+
+        reverse_targets = [
+            s for s in subjects
+            if s in object_entities or s in original_subjects or s not in probe_results
+        ]
+        allow_reverse_unfiltered = set(object_entities) | {
+            s for s in outgoing_subjects if s not in probe_results
+        }
+        reverse_probe_results = (
+            _probe_dbpedia_reverse(
+                reverse_targets,
+                concepts,
+                allow_unfiltered=allow_reverse_unfiltered,
+                skip_pairs=skip_reverse_pairs,
+            )
+            if reverse_targets
+            else {}
+        )
+
+        # If an object-only entity returned zero incoming properties, also check
+        # its outgoing side (recovers inverted direction mistakes and confirms
+        # truly dead URIs before Rule 4.5).
+        empty_object_only = [
+            s for s in subjects if s in object_only and s not in reverse_probe_results
+        ]
+        if empty_object_only:
+            probe_results.update(
+                _probe_dbpedia(empty_object_only, concepts, uri_required_subjects=uri_required)
+            )
+    else:
+        probe_results = _probe_dbpedia(
+            subjects, concepts, uri_required_subjects=uri_required
+        )
+        reverse_probe_results = {}
+
+    if not probe_results and not reverse_probe_results:
         # Rule 4.5: dead URI detection
         # If ALL subjects returned zero properties from the unfiltered probe,
         # the URI itself is likely wrong (dead resource). Check for DBpedia
@@ -370,14 +565,22 @@ def validate(state: dict) -> dict:
                 "probe_results":      {},
                 "validator_attempts": validator_attempts + 1}
 
-    probe_context = _format_probe_context(probe_results)
-    n_subjects = len(probe_results)
-    print(f"[VALIDATOR] Probe found properties for {n_subjects} subject(s). Action: RETRY_QUERY_BUILDER")
+    probe_context = _format_probe_context(probe_results, reverse_probe_results)
+    combined_probe_results = {
+        subj: dict(by_concept) for subj, by_concept in probe_results.items()
+    }
+    for obj_entity, by_concept in reverse_probe_results.items():
+        entry = combined_probe_results.setdefault(obj_entity, {})
+        for concept, props in by_concept.items():
+            entry[f"{concept} (incoming)"] = props
+
+    n_subjects = len(combined_probe_results)
+    print(f"[VALIDATOR] Probe found properties for {n_subjects} entity(ies). Action: RETRY_QUERY_BUILDER")
 
     return {**state,
             "validator_action":   "retry_query_builder",
             "validator_reason":   "probe found dbp: properties; retrying Query Builder with grounded context",
-            "probe_results":      probe_results,
+            "probe_results":      combined_probe_results,
             "probe_context":      probe_context,
             "validator_attempts": validator_attempts + 1}
 
