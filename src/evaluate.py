@@ -179,7 +179,12 @@ def compare_sparql(generated: str, expected: str, client) -> dict:
         text  = response.choices[0].message.content
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if match:
-            return json.loads(match.group(0))
+            verdict = json.loads(match.group(0))
+            # Non-empty strings (including "false") are truthy in Python.
+            axes = ("bgp_nodes", "bgp_predicates", "inner_ops", "outer_ops")
+            if all(isinstance(verdict.get(key), bool) for key in ("match", *axes)):
+                verdict["match"] = verdict["match"] and all(verdict[key] for key in axes)
+                return verdict
     except Exception:
         pass
     return {
