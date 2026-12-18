@@ -64,6 +64,13 @@ runs. See "Run It" below.
 pipenv install
 ```
 
+**Alternative: pip + venv**
+```bash
+python3.13 -m venv .venv && source .venv/bin/activate
+pip install torch==2.12.0 --index-url https://download.pytorch.org/whl/cpu   # optional: CPU-only build
+pip install -r requirements.txt
+```
+
 **2. Environment variables:**
 
 Create a `.env` file in the project root:
@@ -97,13 +104,6 @@ directly from the name, with lower linking accuracy.
 All queries go to `http://research.liberai.org:7878/sparql`. To point at a different
 endpoint, update the `ENDPOINT` constant in `src/sparql_client.py`, `src/evaluate.py`,
 `scripts/build_db26_gold.py`, and `scripts/build_db25_gold.py`.
-
-**Alternative: pip + venv**
-```bash
-python3.13 -m venv .venv && source .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu   # optional: CPU-only torch
-pip install -r requirements.txt
-```
 
 > Note: `transformers>=5.17` removed `get_extended_attention_mask`, which the Nomic
 > Embed remote code still calls. Installing unpinned packages fails in
