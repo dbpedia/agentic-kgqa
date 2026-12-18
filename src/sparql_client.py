@@ -53,7 +53,7 @@ def execute(sparql: str, timeout: int = TIMEOUT) -> dict:
                 "total": len(bindings),
             }
 
-        return {"type": "unknown", "raw": str(data)[:200]}
+        return {"type": "error", "message": "Unexpected SPARQL response: missing ASK boolean or SELECT bindings"}
 
     except urllib.error.HTTPError as e:
         return {"type": "error", "message": f"HTTP {e.code}: {e.reason}"}
