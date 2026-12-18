@@ -15,8 +15,7 @@ class RedisEntityLinking:
                 "Redis not configured (NEF_REDIS_HOST unset); "
                 "entity linking will use direct URI construction."
             )
-        
-        self.host = host or os.environ.get('NEF_REDIS_HOST')
+
         self.port = port or os.environ.get('NEF_REDIS_PORT', 6379)
         self.password = password or os.environ.get('NEF_REDIS_PASSWORD')
         self.redis_forms = redis.Redis(host=self.host, port=self.port, password=self.password, db=0, decode_responses=True)
