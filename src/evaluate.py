@@ -12,7 +12,6 @@ Usage:
 """
 
 import json
-import os
 import re
 import sys
 import urllib.parse
@@ -20,11 +19,16 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-import dotenv
 import yaml
 from openai import OpenAI
 
-dotenv.load_dotenv(override=True)
+from src.config import (
+    DBPEDIA_SPARQL_ENDPOINT,
+    DEFAULT_MODEL,
+    JUDGE_MODEL,
+    LLM_BASE_URL,
+    OPENROUTER_API_KEY,
+)
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 _REPO_ROOT     = Path(__file__).parent.parent
@@ -36,8 +40,7 @@ GOLD_CACHE_DB26 = DATA_DIR / "db26_gold_final.json"
 GOLD_CACHE_DB25 = DATA_DIR / "db25_gold_final.json"
 
 # ─── Constants ────────────────────────────────────────────────────────────────
-JUDGE_MODEL = "anthropic/claude-sonnet-4.6"
-ENDPOINT    = "http://research.liberai.org:7878/sparql"
+ENDPOINT = DBPEDIA_SPARQL_ENDPOINT
 
 # ─── Gold cache ───────────────────────────────────────────────────────────────
 _gold_cache_db26 = None
@@ -91,8 +94,8 @@ def _load_gold_cache_db25() -> dict:
 # ─── LLM client ───────────────────────────────────────────────────────────────
 def _get_judge_client():
     return OpenAI(
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+        base_url=LLM_BASE_URL,
     )
 
 
@@ -288,7 +291,7 @@ def _prf(gen: dict, exp: dict) -> tuple:
 # ─── Main evaluation function ─────────────────────────────────────────────────
 def evaluate_pipeline(
     n:         int = 10,
-    model:     str = "qwen/qwen3.5-122b-a10b",
+    model:     str = DEFAULT_MODEL,
     start:     int = 0,
     benchmark: str = "db26",
 ) -> dict:
@@ -514,7 +517,7 @@ def evaluate_pipeline(
 # ─── CLI ──────────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     n         = int(sys.argv[1]) if len(sys.argv) > 1 else 10
-    model     = sys.argv[2]      if len(sys.argv) > 2 else "qwen/qwen3.5-122b-a10b"
+    model     = sys.argv[2]      if len(sys.argv) > 2 else DEFAULT_MODEL
     start     = int(sys.argv[3]) if len(sys.argv) > 3 else 0
     benchmark = sys.argv[4]      if len(sys.argv) > 4 else "db26"
     evaluate_pipeline(n=n, model=model, start=start, benchmark=benchmark)

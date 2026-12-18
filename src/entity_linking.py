@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 
-import os
 import redis
 import pandas as pd
 import time
-from typing import List, Dict
+
+from src.config import NEF_REDIS_HOST, NEF_REDIS_PASSWORD, NEF_REDIS_PORT
 
 
 class RedisEntityLinking:
     
     def __init__(self, host=None, port=None, password=None):
-        self.host = host or os.environ.get('NEF_REDIS_HOST')
-        self.port = port or os.environ.get('NEF_REDIS_PORT', 6379)
-        self.password = password or os.environ.get('NEF_REDIS_PASSWORD')
+        self.host = host or NEF_REDIS_HOST
+        self.port = port or NEF_REDIS_PORT
+        self.password = password or NEF_REDIS_PASSWORD
         self.redis_forms = redis.Redis(host=self.host, port=self.port, password=self.password, db=0, decode_responses=True)
         self.redis_redir = redis.Redis(host=self.host, port=self.port, password=self.password, db=1, decode_responses=True)
         
@@ -189,4 +189,4 @@ def test_redis_entity_linking():
 
 
 if __name__ == "__main__":
-    test_redis_entity_linking() 
+    test_redis_entity_linking()
