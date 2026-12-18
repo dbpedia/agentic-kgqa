@@ -18,6 +18,7 @@ from src.entity_linking import RedisEntityLinking
 from src.ontology_lookup import lookup_term
 from src import schema_introspector
 from src import query_executor as _query_executor
+from src import sparql_client as _sparql_client
 from src import validator as _validator
 
 dotenv.load_dotenv(override=True)
@@ -369,6 +370,7 @@ class KGQAState(TypedDict):
     exec_result:      dict
     exec_attempts:    int    # total executor attempts across all tries
     exec_fallback:    Optional[str]  # None | "dbo_to_dbp"
+    failed_attempts:  list   # [{"sparql": str, "reason": str, "tried_dbp_swap": bool}]
 
     # Validator node output (see src/validator.py)
     validator_action:    str    # "pass" | "retry_query_builder" | "give_up"
@@ -541,6 +543,7 @@ def query_builder_node(state: KGQAState, client, model: Optional[str] = None) ->
     linked_entities = state["linked_entities"]
     ontology_terms  = state["ontology_terms"]
     probe_context   = state.get("probe_context", "")
+    failed_attempts = state.get("failed_attempts") or []
     model = model or state.get("model") or DEFAULT_MODEL
 
     validator_attempts = state.get("validator_attempts", 0)
@@ -551,6 +554,7 @@ def query_builder_node(state: KGQAState, client, model: Optional[str] = None) ->
 
     entity_context   = _format_entity_context(linked_entities)
     ontology_context = _format_ontology_context(ontology_terms)
+    failed_context   = _format_failed_attempts(failed_attempts)
 
     user_content = (
         f"Generate a SPARQL query for this question.\n\n"
@@ -563,6 +567,8 @@ def query_builder_node(state: KGQAState, client, model: Optional[str] = None) ->
         f"Linked entities:\n{entity_context}\n"
         f"Relevant ontology terms:\n{ontology_context}\n"
     )
+    if failed_context:
+        user_content += failed_context + "\n"
     if probe_context:
         user_content += probe_context + "\n"
     user_content += "Output ONLY the SPARQL query."
@@ -586,16 +592,25 @@ def query_executor_node(state: KGQAState, client, model: Optional[str] = None) -
     agentic probe + Query Builder retry loop.
     Returns partial state update.
     """
-    sparql       = state["sparql"]
-    prev_attempts = state.get("exec_attempts", 0)
+    sparql          = state["sparql"]
+    prev_attempts   = state.get("exec_attempts", 0)
+    failed_attempts = list(state.get("failed_attempts") or [])
 
     out = _query_executor.run(sparql)
+    fix, reason = _sparql_client.needs_fix(out["result"])
+    if fix:
+        failed_attempts.append({
+            "sparql":         sparql,
+            "reason":         reason,
+            "tried_dbp_swap": out["attempts"] == 2,
+        })
 
     return {
-        "sparql_final":  out["sparql"],
-        "exec_result":   out["result"],
-        "exec_attempts": prev_attempts + out["attempts"],
-        "exec_fallback": out["fallback"],
+        "sparql_final":    out["sparql"],
+        "exec_result":     out["result"],
+        "exec_attempts":   prev_attempts + out["attempts"],
+        "exec_fallback":   out["fallback"],
+        "failed_attempts": failed_attempts,
     }
 
 
@@ -660,6 +675,19 @@ def _format_ontology_context(ontology_terms: dict) -> str:
     return out
 
 
+def _format_failed_attempts(failed_attempts: list) -> str:
+    """Format prior failed SPARQL attempts so retries do not repeat them."""
+    if not failed_attempts:
+        return ""
+    out = "\nPrevious failed attempt(s) (do NOT repeat the same query or failing predicates):\n"
+    for idx, entry in enumerate(failed_attempts, 1):
+        reason = entry.get("reason", "execution failed")
+        swap_note = " (automatic dbo->dbp swap also failed)" if entry.get("tried_dbp_swap") else ""
+        sparql = (entry.get("sparql") or "").strip()
+        out += f"  Attempt {idx} failed -- {reason}{swap_note}:\n```sparql\n{sparql}\n```\n"
+    return out
+
+
 def _disambiguate(client, question: str, mention: str, candidates: list, model: Optional[str] = None) -> list:
     """Use LLM to pick the most contextually appropriate entity from Redis candidates.
 
@@ -720,7 +748,7 @@ class KGQAAgent:
         result = graph.invoke({"question": question, "model": model,
                                "validator_attempts": 0, "exec_attempts": 0,
                                "probe_context": "", "probe_results": {},
-                               "num_hops": 1})
+                               "failed_attempts": [], "num_hops": 1})
         return result.get("sparql_final") or result.get("sparql", "")
 
     def answer_stream(self, question, model=None):
@@ -744,7 +772,7 @@ class KGQAAgent:
             "question": question, "model": model,
             "validator_attempts": 0, "exec_attempts": 0,
             "probe_context": "", "probe_results": {},
-            "num_hops": 1,
+            "failed_attempts": [], "num_hops": 1,
         }
 
         # Step 1: Planner
