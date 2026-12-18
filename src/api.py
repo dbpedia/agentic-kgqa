@@ -6,7 +6,8 @@ import logging
 import fastapi
 from fastapi.responses import HTMLResponse, StreamingResponse
 
-from src.agent import KGQAAgent, MODELS, DEFAULT_MODEL
+from src.agent import KGQAAgent, MODELS
+from src.config import DEFAULT_MODEL
 
 # Slug -> OpenRouter model ID mapping for path-based endpoints
 MODEL_SLUGS = {m["id"].split("/")[-1]: m["id"] for m in MODELS}

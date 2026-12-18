@@ -2,7 +2,6 @@
 """Agentic KGQA: translates natural language questions into SPARQL queries against DBpedia 2015-10."""
 
 import json
-import os
 import re
 import logging
 import functools
@@ -12,15 +11,17 @@ from typing import TypedDict, Optional
 
 from langgraph.graph import StateGraph, END
 from openai import OpenAI
-import dotenv
 
 from src.entity_linking import RedisEntityLinking
 from src.ontology_lookup import lookup_term
 from src import schema_introspector
 from src import query_executor as _query_executor
 from src import validator as _validator
-
-dotenv.load_dotenv(override=True)
+from src.config import (
+    DEFAULT_MODEL,
+    LLM_BASE_URL,
+    OPENROUTER_API_KEY,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -249,12 +250,10 @@ SELECT DISTINCT ?uri WHERE {
 
 def _get_llm_client():
     return OpenAI(
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+        base_url=LLM_BASE_URL,
     )
 
-
-DEFAULT_MODEL = "qwen/qwen3.5-122b-a10b"
 
 MODELS = [
     {"id": "google/gemini-3-flash-preview", "label": "Gemini 3 Flash Preview"},

@@ -10,8 +10,10 @@ import json
 import urllib.parse
 import urllib.request
 
+from src.config import DBPEDIA_SPARQL_ENDPOINT
+
 # All pipeline SPARQL queries go through this fixed endpoint.
-ENDPOINT = "http://research.liberai.org:7878/sparql"
+ENDPOINT = DBPEDIA_SPARQL_ENDPOINT
 TIMEOUT  = 40
 
 
