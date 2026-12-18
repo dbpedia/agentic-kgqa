@@ -4,18 +4,23 @@ import os
 import redis
 import pandas as pd
 import time
-from typing import List, Dict
 
 
 class RedisEntityLinking:
     
     def __init__(self, host=None, port=None, password=None):
         self.host = host or os.environ.get('NEF_REDIS_HOST')
+        if not self.host:
+            raise ValueError(
+                "Redis not configured (NEF_REDIS_HOST unset); "
+                "entity linking will use direct URI construction."
+            )
+
         self.port = port or os.environ.get('NEF_REDIS_PORT', 6379)
         self.password = password or os.environ.get('NEF_REDIS_PASSWORD')
         self.redis_forms = redis.Redis(host=self.host, port=self.port, password=self.password, db=0, decode_responses=True)
         self.redis_redir = redis.Redis(host=self.host, port=self.port, password=self.password, db=1, decode_responses=True)
-        
+
         # Test connection
         try:
             if self.redis_forms.ping() and self.redis_redir.ping():

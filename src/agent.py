@@ -709,6 +709,9 @@ class KGQAAgent:
         self.client = _get_llm_client()
         try:
             self.redis_el = redis_el or RedisEntityLinking()
+        except ValueError as e:
+            logger.info(str(e))
+            self.redis_el = None
         except Exception as e:
             logger.warning(f"Redis not available, entity linking disabled: {e}")
             self.redis_el = None
