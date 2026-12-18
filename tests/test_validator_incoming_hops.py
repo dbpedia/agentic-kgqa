@@ -33,6 +33,8 @@ class IntermediateHopTests(unittest.TestCase):
                 return select_result({"peak": peak})
             if f"<{peak}> ?p ?o ." in query:
                 return select_result({"p": f"{PROPERTY}location", "o": "Alaska"})
+            if f"?s ?p <{denali}> ." in query:
+                return select_result()
             self.assertIn(f"<{denali}> ?p ?o .", query)
             return select_result()
 
