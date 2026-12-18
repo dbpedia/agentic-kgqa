@@ -64,6 +64,18 @@ runs. See "Run It" below.
 pipenv install
 ```
 
+**Alternative: pip + venv**
+```bash
+python3.13 -m venv .venv && source .venv/bin/activate
+pip install torch==2.12.0 --index-url https://download.pytorch.org/whl/cpu   # optional: CPU-only build
+pip install -r requirements.txt
+```
+
+> Note: `transformers>=5.17` removed `get_extended_attention_mask`, which the Nomic
+> Embed remote code still calls. Installing unpinned packages fails in
+> `build_ontology_index.py` with `AttributeError: 'NomicBertModel' object has no
+> attribute 'get_extended_attention_mask'`. Use the pinned versions above.
+
 **2. Environment variables:**
 
 Create a `.env` file in the project root:
