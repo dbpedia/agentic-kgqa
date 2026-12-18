@@ -15,8 +15,3 @@ OPENROUTER_API_KEY=os.getenv("OPENROUTER_API_KEY")
 # Models
 DEFAULT_MODEL=os.getenv("DEFAULT_MODEL", "qwen/qwen3.5-122b-a10b")
 JUDGE_MODEL=os.getenv("JUDGE_MODEL", "anthropic/claude-sonnet-4.6")
-
-# Redis entity linking
-NEF_REDIS_HOST=os.getenv("NEF_REDIS_HOST")
-NEF_REDIS_PORT=os.getenv("NEF_REDIS_PORT", 6379)
-NEF_REDIS_PASSWORD=os.getenv("NEF_REDIS_PASSWORD")
