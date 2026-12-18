@@ -15,6 +15,7 @@ Output: data/db26_gold_final.json
 """
 
 import json
+import os
 import time
 import urllib.parse
 import urllib.request
@@ -25,7 +26,7 @@ import yaml
 _REPO_ROOT      = Path(__file__).parent.parent
 QUESTIONS_FILE  = _REPO_ROOT / "benchmark" / "questions_db26.yml"
 OUTPUT_FILE     = _REPO_ROOT / "data" / "db26_gold_final.json"
-ENDPOINT        = "http://research.liberai.org:7878/sparql"
+ENDPOINT        = os.getenv("DBPEDIA_SPARQL_ENDPOINT", "http://research.liberai.org:7878/sparql")
 TIMEOUT         = 40    # seconds
 SLEEP_BETWEEN   = 0.5   # light pacing between requests
 MAX_ROWS        = 200   # row cap, matches sparql_client.py
