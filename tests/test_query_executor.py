@@ -1,7 +1,7 @@
 """Unit tests for the Query Executor node (src/query_executor.py).
 
 Run with:
-    uv run pytest tests/test_query_executor.py -v
+   pytest tests/test_query_executor.py -v
 """
 
 from unittest.mock import call, patch
