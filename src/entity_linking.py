@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import itertools
 import os
 import redis
 import pandas as pd
@@ -48,30 +49,49 @@ class RedisEntityLinking:
         
         return df_all.sort_values(by='score', ascending=False).reset_index(drop=True)
     
-    # Unicode normalisation pairs for fallback lookups
-    _CHAR_VARIANTS = [
-        ('-', '\u2013'),  # hyphen ↔ en dash
-        ('-', '\u2014'),  # hyphen ↔ em dash
-        ("'", '\u2019'),  # apostrophe ↔ right single quote
+    # Unicode punctuation equivalence groups for fallback lookups
+    _PUNCT_GROUPS = [
+        ('-', '\u2013', '\u2014'),  # hyphen, en dash, em dash
+        ("'", '\u2019'),            # ASCII apostrophe, right single quote
     ]
+    _MAX_FALLBACK_CANDIDATES = 16
+
+    def _generate_fallback_candidates(self, term, max_candidates=None):
+        """Generate bounded, deduplicated Unicode punctuation variants, original first."""
+        limit = max_candidates or self._MAX_FALLBACK_CANDIDATES
+        seen = {term}
+        candidates = [term]
+
+        active_groups = [g for g in self._PUNCT_GROUPS if any(ch in term for ch in g)]
+        if not active_groups:
+            return candidates
+
+        char_to_group = {
+            ch: g_idx
+            for g_idx, group in enumerate(active_groups)
+            for ch in group
+        }
+
+        for combo in itertools.product(*active_groups):
+            candidate = "".join(
+                combo[char_to_group[ch]] if ch in char_to_group else ch
+                for ch in term
+            )
+            if candidate not in seen:
+                seen.add(candidate)
+                candidates.append(candidate)
+                if len(candidates) >= limit:
+                    break
+
+        return candidates
 
     def _query_with_fallbacks(self, term):
-        """Query with Unicode character variant fallbacks."""
-        df = self.query(term)
-        if len(df) > 0:
-            return df
-        # Try character variants
-        for ascii_char, unicode_char in self._CHAR_VARIANTS:
-            if ascii_char in term:
-                variant = term.replace(ascii_char, unicode_char)
-                df = self.query(variant)
-                if len(df) > 0:
-                    return df
-            if unicode_char in term:
-                variant = term.replace(unicode_char, ascii_char)
-                df = self.query(variant)
-                if len(df) > 0:
-                    return df
+        """Query with bounded, combined Unicode character variant fallbacks."""
+        df = pd.DataFrame(columns=['entity', 'support', 'score'])
+        for candidate in self._generate_fallback_candidates(term):
+            df = self.query(candidate)
+            if len(df) > 0:
+                return df
         return df
 
     def lookup(self, term, top_k=5, thr=0.01):
