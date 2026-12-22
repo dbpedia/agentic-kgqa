@@ -135,3 +135,37 @@ def test_existing_ranking_redirects_and_format_preserved():
     assert res.loc["Target_A", "score"] == 1.0
     assert res.loc["Target_B", "support"] == 25
     assert res.loc["Target_B", "score"] == 0.5
+
+
+def test_mixed_dash_occurrences_and_apostrophe_preserved():
+    # Input has ASCII hyphen + en dash + ASCII apostrophe;
+    # Redis key has en dash + em dash + curly apostrophe.
+    stored_key = "A \u2013 B \u2014 C\u2019s"
+    el = _make_mocked_el({stored_key: {"Mixed_Punct_Entity": "33"}})
+
+    df = el._query_with_fallbacks("A - B \u2013 C's")
+    assert len(df) == 1
+    assert df.iloc[0]["entity"] == "Mixed_Punct_Entity"
+    assert el.redis_forms.hgetall.call_count <= 16
+
+
+def test_max_candidates_boundary_cases():
+    el = _make_mocked_el({})
+    term = "People's Republic - 1992"
+
+    c1 = el._generate_fallback_candidates(term, max_candidates=1)
+    assert c1 == [term]
+
+    c2 = el._generate_fallback_candidates(term, max_candidates=2)
+    assert len(c2) == 2
+    assert c2[0] == term
+
+    c_none = el._generate_fallback_candidates(term, max_candidates=None)
+    assert len(c_none) <= 16
+    assert len(c_none) == len(set(c_none))
+    assert c_none[0] == term
+
+    # Existing 0 -> 16 fallback behavior preserved
+    c_zero = el._generate_fallback_candidates(term, max_candidates=0)
+    assert c_zero == c_none
+

@@ -61,27 +61,63 @@ class RedisEntityLinking:
         limit = max_candidates or self._MAX_FALLBACK_CANDIDATES
         seen = {term}
         candidates = [term]
+        if len(candidates) >= limit:
+            return candidates
 
         active_groups = [g for g in self._PUNCT_GROUPS if any(ch in term for ch in g)]
         if not active_groups:
             return candidates
 
+        def _add(cand):
+            if len(candidates) >= limit:
+                return False
+            if cand not in seen:
+                seen.add(cand)
+                candidates.append(cand)
+            return len(candidates) < limit
+
+        # Tier 1: uniform per-group substitutions (handles arbitrary-length strings in <= 6 tries)
         char_to_group = {
             ch: g_idx
             for g_idx, group in enumerate(active_groups)
             for ch in group
         }
-
         for combo in itertools.product(*active_groups):
             candidate = "".join(
                 combo[char_to_group[ch]] if ch in char_to_group else ch
                 for ch in term
             )
-            if candidate not in seen:
-                seen.add(candidate)
-                candidates.append(candidate)
-                if len(candidates) >= limit:
-                    break
+            if not _add(candidate):
+                return candidates
+
+        # Tier 2: per-occurrence mixed punctuation substitutions in BFS order (fewest edits first).
+        # Pass 2a avoids downgrading existing Unicode punctuation back to ASCII so mixed
+        # ASCII->Unicode combinations (e.g. "A - B – C's" -> "A – B — C’s") fit well within 16.
+        group_map = {ch: g for g in self._PUNCT_GROUPS for ch in g}
+        positions_no_downgrade = [
+            (idx, [alt for alt in group_map[ch] if alt != ch and not (ch != group_map[ch][0] and alt == group_map[ch][0])])
+            for idx, ch in enumerate(term)
+            if ch in group_map
+        ]
+        positions_all = [
+            (idx, [alt for alt in group_map[ch] if alt != ch])
+            for idx, ch in enumerate(term)
+            if ch in group_map
+        ]
+        for positions in (positions_no_downgrade, positions_all):
+            active_pos = [(idx, alts) for idx, alts in positions if alts]
+            if len(active_pos) <= 1:
+                continue
+            base_chars = list(term)
+            for num_edits in range(1, len(active_pos) + 1):
+                for chosen_pos in itertools.combinations(range(len(active_pos)), num_edits):
+                    alt_lists = [active_pos[p][1] for p in chosen_pos]
+                    for alts in itertools.product(*alt_lists):
+                        chars = base_chars.copy()
+                        for p, alt_ch in zip(chosen_pos, alts):
+                            chars[active_pos[p][0]] = alt_ch
+                        if not _add("".join(chars)):
+                            return candidates
 
         return candidates
 
