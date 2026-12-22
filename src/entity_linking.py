@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import itertools
 import os
 import redis
 import pandas as pd
@@ -48,30 +49,92 @@ class RedisEntityLinking:
         
         return df_all.sort_values(by='score', ascending=False).reset_index(drop=True)
     
-    # Unicode normalisation pairs for fallback lookups
-    _CHAR_VARIANTS = [
-        ('-', '\u2013'),  # hyphen ↔ en dash
-        ('-', '\u2014'),  # hyphen ↔ em dash
-        ("'", '\u2019'),  # apostrophe ↔ right single quote
+    # Unicode punctuation equivalence groups for fallback lookups
+    _PUNCT_GROUPS = [
+        ('-', '\u2013', '\u2014'),  # hyphen, en dash, em dash
+        ("'", '\u2019'),            # ASCII apostrophe, right single quote
     ]
+    _MAX_FALLBACK_CANDIDATES = 16
+
+    def _generate_fallback_candidates(self, term, max_candidates=None):
+        """Generate bounded, deduplicated Unicode punctuation variants, original first."""
+        limit = int(max_candidates) if max_candidates else self._MAX_FALLBACK_CANDIDATES
+        seen = {term}
+        candidates = [term]
+        if len(candidates) >= limit:
+            return candidates
+
+        active_groups = [g for g in self._PUNCT_GROUPS if any(ch in term for ch in g)]
+        if not active_groups:
+            return candidates
+
+        def _add(cand):
+            if len(candidates) >= limit:
+                return False
+            if cand not in seen:
+                seen.add(cand)
+                candidates.append(cand)
+            return len(candidates) < limit
+
+        # Tier 1: uniform per-group substitutions (handles arbitrary-length strings in <= 6 tries)
+        char_to_group = {
+            ch: g_idx
+            for g_idx, group in enumerate(active_groups)
+            for ch in group
+        }
+        for combo in itertools.product(*active_groups):
+            candidate = "".join(
+                combo[char_to_group[ch]] if ch in char_to_group else ch
+                for ch in term
+            )
+            if not _add(candidate):
+                return candidates
+
+        # Tier 1b: substitute one group at a time, leaving other groups' original punctuation intact
+        for group in active_groups:
+            for alt in group:
+                candidate = "".join(alt if ch in group else ch for ch in term)
+                if not _add(candidate):
+                    return candidates
+
+        # Tier 2: per-occurrence mixed punctuation substitutions in BFS order (fewest edits first).
+        # Pass 2a avoids downgrading existing Unicode punctuation back to ASCII so mixed
+        # ASCII->Unicode combinations (e.g. "A - B – C's" -> "A – B — C’s") fit well within 16.
+        group_map = {ch: g for g in self._PUNCT_GROUPS for ch in g}
+        positions_no_downgrade = [
+            (idx, [alt for alt in group_map[ch] if alt != ch and not (ch != group_map[ch][0] and alt == group_map[ch][0])])
+            for idx, ch in enumerate(term)
+            if ch in group_map
+        ]
+        positions_all = [
+            (idx, [alt for alt in group_map[ch] if alt != ch])
+            for idx, ch in enumerate(term)
+            if ch in group_map
+        ]
+        for positions in (positions_no_downgrade, positions_all):
+            active_pos = [(idx, alts) for idx, alts in positions if alts]
+            if len(active_pos) <= 1:
+                continue
+            base_chars = list(term)
+            for num_edits in range(1, len(active_pos) + 1):
+                for chosen_pos in itertools.combinations(range(len(active_pos)), num_edits):
+                    alt_lists = [active_pos[p][1] for p in chosen_pos]
+                    for alts in itertools.product(*alt_lists):
+                        chars = base_chars.copy()
+                        for p, alt_ch in zip(chosen_pos, alts):
+                            chars[active_pos[p][0]] = alt_ch
+                        if not _add("".join(chars)):
+                            return candidates
+
+        return candidates
 
     def _query_with_fallbacks(self, term):
-        """Query with Unicode character variant fallbacks."""
-        df = self.query(term)
-        if len(df) > 0:
-            return df
-        # Try character variants
-        for ascii_char, unicode_char in self._CHAR_VARIANTS:
-            if ascii_char in term:
-                variant = term.replace(ascii_char, unicode_char)
-                df = self.query(variant)
-                if len(df) > 0:
-                    return df
-            if unicode_char in term:
-                variant = term.replace(unicode_char, ascii_char)
-                df = self.query(variant)
-                if len(df) > 0:
-                    return df
+        """Query with bounded, combined Unicode character variant fallbacks."""
+        df = pd.DataFrame(columns=['entity', 'support', 'score'])
+        for candidate in self._generate_fallback_candidates(term):
+            df = self.query(candidate)
+            if len(df) > 0:
+                return df
         return df
 
     def lookup(self, term, top_k=5, thr=0.01):
