@@ -169,3 +169,19 @@ def test_max_candidates_boundary_cases():
     c_zero = el._generate_fallback_candidates(term, max_candidates=0)
     assert c_zero == c_none
 
+    # Fractional limit is truncated to int so it never exceeds requested count
+    c_frac = el._generate_fallback_candidates(term, max_candidates=2.5)
+    assert len(c_frac) == 2
+
+
+def test_single_group_apostrophe_preserved_with_many_mixed_dashes():
+    # Five hyphens, one en dash, and a straight apostrophe:
+    # apostrophe-only variant must be generated before Tier 2 exhausts the 16-candidate cap.
+    stored_key = "A - B - C - D - E - F \u2013 G\u2019s"
+    el = _make_mocked_el({stored_key: {"Many_Dash_Entity": "19"}})
+
+    df = el._query_with_fallbacks("A - B - C - D - E - F \u2013 G's")
+    assert len(df) == 1
+    assert df.iloc[0]["entity"] == "Many_Dash_Entity"
+    assert el.redis_forms.hgetall.call_count <= 16
+

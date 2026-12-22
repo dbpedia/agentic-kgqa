@@ -58,7 +58,7 @@ class RedisEntityLinking:
 
     def _generate_fallback_candidates(self, term, max_candidates=None):
         """Generate bounded, deduplicated Unicode punctuation variants, original first."""
-        limit = max_candidates or self._MAX_FALLBACK_CANDIDATES
+        limit = int(max_candidates) if max_candidates else self._MAX_FALLBACK_CANDIDATES
         seen = {term}
         candidates = [term]
         if len(candidates) >= limit:
@@ -89,6 +89,13 @@ class RedisEntityLinking:
             )
             if not _add(candidate):
                 return candidates
+
+        # Tier 1b: substitute one group at a time, leaving other groups' original punctuation intact
+        for group in active_groups:
+            for alt in group:
+                candidate = "".join(alt if ch in group else ch for ch in term)
+                if not _add(candidate):
+                    return candidates
 
         # Tier 2: per-occurrence mixed punctuation substitutions in BFS order (fewest edits first).
         # Pass 2a avoids downgrading existing Unicode punctuation back to ASCII so mixed
