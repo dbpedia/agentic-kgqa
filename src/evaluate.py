@@ -24,6 +24,8 @@ import dotenv
 import yaml
 from openai import OpenAI
 
+from src.gold_sparql import repair_bare_aggregate
+
 dotenv.load_dotenv(override=True)
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
@@ -397,7 +399,7 @@ def evaluate_pipeline(
             exp_result = gold_cache.get(qid) or _execute_sparql(expected_sparql)
         elif benchmark == "db25":
             gold_cache = _load_gold_cache_db25()
-            exp_result = gold_cache.get(qid) or _execute_sparql(expected_sparql)
+            exp_result = gold_cache.get(qid) or _execute_sparql(repair_bare_aggregate(expected_sparql))
         else:
             exp_result = _execute_sparql(expected_sparql)
 

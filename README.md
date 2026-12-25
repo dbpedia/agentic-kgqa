@@ -146,9 +146,11 @@ question. Results save to `data/evals/eval_{benchmark}_{timestamp}.json`.
 
 Claude's F1 = 0.6119 is a 90% relative improvement over the LIBER-AI-CLAUDE baseline and
 competitive with 2nd place on the official Text2SPARQL 2026 leaderboard (F1 = 0.614).
-Several DB25 gold queries have compatibility issues with the evaluation endpoint
-(invalid SPARQL COUNT/SUM syntax, a few genuine full-scan timeouts), so true pipeline
-performance on well-formed DB25 questions is somewhat higher than the aggregate suggests.
+The DB25 run above was scored while 11 gold queries were rejected by the evaluation
+endpoint (invalid SPARQL COUNT/SUM syntax), which counted those questions as F1 = 0.
+Gold queries are now repaired before execution (`src/gold_sparql.py`); re-scoring the same
+stored answers against the repaired gold gives F1 = 0.6138. A few gold queries still time
+out or return nothing on this endpoint.
 
 Full raw output for all three final runs is in `eval-results/`. For a per-question
 breakdown of every DB26 failure on Claude and Qwen, a categorised analysis of the cause,
