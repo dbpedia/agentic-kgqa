@@ -15,6 +15,7 @@ Output: data/db25_gold_final.json
 """
 
 import json
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -23,6 +24,10 @@ from pathlib import Path
 import yaml
 
 _REPO_ROOT      = Path(__file__).parent.parent
+sys.path.insert(0, str(_REPO_ROOT))
+
+from src.gold_sparql import repair_bare_aggregate  # noqa: E402
+
 QUESTIONS_FILE  = _REPO_ROOT / "benchmark" / "questions_db25.yaml"
 OUTPUT_FILE     = _REPO_ROOT / "data" / "db25_gold_final.json"
 ENDPOINT        = "http://research.liberai.org:7878/sparql"
@@ -88,7 +93,7 @@ def main():
     for q in questions:
         qid      = q["id"]
         question = q["question"]["en"]
-        sparql   = q["query"]["sparql"].strip()
+        sparql   = repair_bare_aggregate(q["query"]["sparql"].strip())
 
         print(f"\n[{qid:3d}/{total}] {question[:60]}")
 
