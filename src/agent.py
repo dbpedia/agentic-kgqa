@@ -52,8 +52,8 @@ generate a SPARQL query.
 Rules:
 - ALWAYS prefer correct translations over comprehensive coverage.
 - ALWAYS use full URIs in angle brackets. NEVER use PREFIX declarations or prefixed names.
-  CORRECT: <http://dbpedia.org/resource/Keanu_Reeves>
-  WRONG:   dbr:Keanu_Reeves
+  CORRECT: <http://dbpedia.org/resource/Marie_Curie>
+  WRONG:   dbr:Marie_Curie
 - Common URI bases:
   Resources: <http://dbpedia.org/resource/...>
   Ontology:  <http://dbpedia.org/ontology/...> (dbo - curated ontology, ALWAYS use this on the first attempt)
@@ -116,14 +116,14 @@ Rules:
               Pattern: <entity> predA ?intermediate . ?intermediate predB ?answer
               NEVER collapse this into one triple even if a single predicate sounds plausible.
   num_hops=3: generate THREE triples with TWO intermediate variables chained together.
-  CORRECT (num_hops=2, "land size of country where Oxford is located"):
-    <Oxford> dbo:country ?country . ?country dbo:areaTotal ?area .
+  CORRECT (num_hops=2, "currency of country where Lyon is located"):
+    <Lyon> dbo:country ?country . ?country dbo:currency ?currency .
   WRONG (collapses to 1 hop):
-    <Oxford> dbo:areaTotal ?area .
-  CORRECT (num_hops=2, "motto of unit Stewart Bovell served in"):
-    <Stewart_Bovell> dbo:militaryBranch ?unit . ?unit dbp:motto ?motto .
+    <Lyon> dbo:currency ?currency .
+  CORRECT (num_hops=2, "nickname of club Wayne Rooney played for"):
+    <Wayne_Rooney> dbo:team ?club . ?club dbp:nickname ?nickname .
   WRONG (collapses to 1 hop):
-    <Stewart_Bovell> dbp:motto ?motto .
+    <Wayne_Rooney> dbp:nickname ?nickname .
 - TYPE FILTER:
   If has_type_filter is TRUE: add rdf:type constraint using the matching Class from ontology results.
   If has_type_filter is FALSE: do NOT add any rdf:type triple patterns AT ALL. This is critical.
@@ -144,8 +144,8 @@ Rules:
   IMPORTANT: Use domain/range metadata to determine correct triple direction.
   If domain=Film and one entity is a Film while another is a Person, the Film must be the subject.
   If domain=Organisation and the linked entities are Products (not Organisations), then the Organisation is the UNKNOWN variable (?uri) as subject, and the Products are the objects:
-    CORRECT: ?uri dbo:product <IPhone> . ?uri dbo:product <IPad>  (finding unknown Organisation)
-    WRONG:   <IPhone> dbo:product ?uri  (iPhone is not an Organisation)
+    CORRECT: ?uri dbo:product <Xbox> . ?uri dbo:product <Microsoft_Windows>  (finding unknown Organisation)
+    WRONG:   <Xbox> dbo:product ?uri  (Xbox is not an Organisation)
   Example: dbo:starring has domain=Work, range=Actor. Film is subject, Person is object:
     CORRECT: <Film> dbo:starring <Person>
     WRONG:   <Person> dbo:starring <Film>
@@ -167,60 +167,60 @@ Rules:
   Unicode characters (en dashes, accented letters, etc.) — preserve them exactly as given.
 - Output ONLY the SPARQL query, no explanations.
 
-Example 1 — "What is the birthplace of Keanu Reeves?":
+Example 1 — "What is the place of death of Marie Curie?":
 ```sparql
 SELECT DISTINCT ?uri WHERE {
-  <http://dbpedia.org/resource/Keanu_Reeves> <http://dbpedia.org/ontology/birthPlace> ?uri .
+  <http://dbpedia.org/resource/Marie_Curie> <http://dbpedia.org/ontology/deathPlace> ?uri .
 }
 ```
 
-Example 2 - "What is the number of Starbucks locations worldwide?" (first attempt uses dbo:, fails,
+Example 2 - "What is the number of Lufthansa destinations?" (first attempt uses dbo:, fails,
 retry uses dbp: because the live probe confirmed it has the data):
 ```sparql
 SELECT DISTINCT ?uri WHERE {
-  <http://dbpedia.org/resource/Starbucks> <http://dbpedia.org/property/numLocations> ?uri .
+  <http://dbpedia.org/resource/Lufthansa> <http://dbpedia.org/property/destinations> ?uri .
 }
 ```
-(The first attempt tried <http://dbpedia.org/ontology/numberOfLocations>, which returned zero
-results. The live probe then showed dbp:numLocations actually has a value for Starbucks, so the
+(The first attempt tried <http://dbpedia.org/ontology/destination>, which returned zero
+results. The live probe then showed dbp:destinations actually has a value for Lufthansa, so the
 retry uses that dbp: property instead, per the LIVE PROBE OVERRIDE rule above.)
 
-Example 3 — "Is the Eiffel Tower in Paris?":
+Example 3 — "Is the Brandenburg Gate in Berlin?":
 ```sparql
 ASK WHERE {
-  <http://dbpedia.org/resource/Eiffel_Tower> <http://dbpedia.org/ontology/location> <http://dbpedia.org/resource/Paris> .
+  <http://dbpedia.org/resource/Brandenburg_Gate> <http://dbpedia.org/ontology/location> <http://dbpedia.org/resource/Berlin> .
 }
 ```
 
-Example 4 — "How many unique authors have written science fiction novels?":
+Example 4 — "How many unique record labels have released works by Miles Davis?":
 ```sparql
-SELECT (COUNT(DISTINCT ?author) AS ?count) WHERE {
-  ?x <http://dbpedia.org/ontology/literaryGenre> <http://dbpedia.org/resource/Science_fiction> .
-  ?x <http://dbpedia.org/ontology/author> ?author .
+SELECT (COUNT(DISTINCT ?label) AS ?count) WHERE {
+  ?x <http://dbpedia.org/ontology/artist> <http://dbpedia.org/resource/Miles_Davis> .
+  ?x <http://dbpedia.org/ontology/recordLabel> ?label .
 }
 ```
 
-Example 5 — "What are the 10 most populated countries?" (rdf:type + ORDER BY + LIMIT):
+Example 5 — "What are the 5 longest bridges?" (rdf:type + ORDER BY + LIMIT):
 ```sparql
-SELECT ?country WHERE {
-  ?country <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://dbpedia.org/ontology/Country> .
-  ?country <http://dbpedia.org/ontology/populationTotal> ?population .
-} ORDER BY DESC(?population) LIMIT 10
+SELECT ?bridge WHERE {
+  ?bridge <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://dbpedia.org/ontology/Bridge> .
+  ?bridge <http://dbpedia.org/ontology/length> ?length .
+} ORDER BY DESC(?length) LIMIT 5
 ```
 
-Example 6 — "How many movies are directed by Christopher Nolan?" (rdf:type + COUNT):
+Example 6 — "How many mountains are located in Nepal?" (rdf:type + COUNT):
 ```sparql
 SELECT (COUNT(DISTINCT ?uri) AS ?count) WHERE {
-  ?uri <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://dbpedia.org/ontology/Film> .
-  ?uri <http://dbpedia.org/ontology/director> <http://dbpedia.org/resource/Christopher_Nolan> .
+  ?uri <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://dbpedia.org/ontology/Mountain> .
+  ?uri <http://dbpedia.org/ontology/locatedInArea> <http://dbpedia.org/resource/Nepal> .
 }
 ```
 
-Example 7 — "What is the population difference between Tokyo and Delhi?" (arithmetic expression):
+Example 7 — "What is the elevation difference between K2 and Mont Blanc?" (arithmetic expression):
 ```sparql
 SELECT (?p1 - ?p2 AS ?difference) WHERE {
-  <http://dbpedia.org/resource/Tokyo> <http://dbpedia.org/ontology/populationTotal> ?p1 .
-  <http://dbpedia.org/resource/Delhi> <http://dbpedia.org/ontology/populationTotal> ?p2 .
+  <http://dbpedia.org/resource/K2> <http://dbpedia.org/ontology/elevation> ?p1 .
+  <http://dbpedia.org/resource/Mont_Blanc> <http://dbpedia.org/ontology/elevation> ?p2 .
 }
 ```
 Example 8 — "Who are the chancellors of Germany?" (political role as predicate, not rdf:type):
@@ -421,19 +421,19 @@ def planner_node(state: KGQAState, client, model: Optional[str] = None) -> dict:
                 f"like 'which movies', 'list countries', 'how many companies' etc, false otherwise\n"
                 f"- num_hops: integer, number of distinct relationship steps to answer the question\n"
                 f"  1 = single hop: one triple connects entity directly to answer\n"
-                f"      e.g. 'Where was Keanu Reeves born?' -> entity->birthPlace->answer (1 hop)\n"
+                f"      e.g. 'Where did Marie Curie die?' -> entity->deathPlace->answer (1 hop)\n"
                 f"  2 = two hops: two triples connected by an intermediate variable\n"
-                f"      e.g. 'What is the land size of the country where Oxford is?' -> Oxford->country->?c->area->answer (2 hops)\n"
-                f"      e.g. 'What is the motto of the unit Stewart Bovell served in?' -> Bovell->militaryBranch->?unit->motto->answer (2 hops)\n"
+                f"      e.g. 'What is the currency of the country where Lyon is?' -> Lyon->country->?c->currency->answer (2 hops)\n"
+                f"      e.g. 'What is the nickname of the club Wayne Rooney played for?' -> Rooney->team->?club->nickname->answer (2 hops)\n"
                 f"  3 = three or more hops: rare, only for questions with 3+ chained relationships\n\n"
                 f"Examples:\n"
-                f"Q: How many movies directed by Nolan? -> aggregator=COUNT, join_type=SINGLE, has_type_filter=true, num_hops=1\n"
-                f"Q: Where were JK Rowling and Einstein born? -> aggregator=NONE, join_type=INTERSECTION, has_type_filter=false, num_hops=1\n"
-                f"Q: Which organizations were founded in 1990? -> aggregator=NONE, join_type=SINGLE, has_type_filter=true, num_hops=1\n"
-                f"Q: List 10 countries by population -> aggregator=ORDER_BY_DESC, join_type=SINGLE, has_type_filter=true, num_hops=1\n"
-                f"Q: How many people study at California universities? -> aggregator=SUM, join_type=SINGLE, has_type_filter=true, num_hops=1\n"
-                f"Q: What is the area of the country where Oxford is located? -> aggregator=NONE, join_type=SINGLE, has_type_filter=false, num_hops=2\n"
-                f"Q: What is the motto of the unit Stewart Bovell served in? -> aggregator=NONE, join_type=SINGLE, has_type_filter=false, num_hops=2"
+                f"Q: How many mountains are in Nepal? -> aggregator=COUNT, join_type=SINGLE, has_type_filter=true, num_hops=1\n"
+                f"Q: Which clubs did Zidane and Figo play for? -> aggregator=NONE, join_type=INTERSECTION, has_type_filter=false, num_hops=1\n"
+                f"Q: Which museums were opened in 1937? -> aggregator=NONE, join_type=SINGLE, has_type_filter=true, num_hops=1\n"
+                f"Q: List 5 bridges by length -> aggregator=ORDER_BY_DESC, join_type=SINGLE, has_type_filter=true, num_hops=1\n"
+                f"Q: How many people work at companies in Japan? -> aggregator=SUM, join_type=SINGLE, has_type_filter=true, num_hops=1\n"
+                f"Q: What is the currency of the country where Lyon is located? -> aggregator=NONE, join_type=SINGLE, has_type_filter=false, num_hops=2\n"
+                f"Q: What is the nickname of the club Wayne Rooney played for? -> aggregator=NONE, join_type=SINGLE, has_type_filter=false, num_hops=2"
             ),
         },
     ]
