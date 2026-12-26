@@ -263,6 +263,29 @@ def _strip_disambiguation_suffix(uri: str):
     return f"{prefix}/resource/{cleaned}"
 
 
+def _find_links(sparql: str) -> list:
+    """Find dbo:/dbp: links between the two resources named in a query.
+
+    Looks in both directions, so it also catches a query whose subject and
+    object were swapped. Returns [(subject, property, object), ...].
+    """
+    resources = _extract_subjects(sparql)
+    if len(resources) != 2:
+        return []
+    a, b = resources
+    result = execute(f"""
+SELECT DISTINCT ?s ?p ?o WHERE {{
+  VALUES (?s ?o) {{ (<{a}> <{b}>) (<{b}> <{a}>) }}
+  ?s ?p ?o .
+  FILTER(STRSTARTS(STR(?p), "http://dbpedia.org/"))
+}}
+LIMIT 20
+""", timeout=10)
+    if result["type"] != "select":
+        return []
+    return sorted((r["s"], r["p"], r["o"]) for r in result["rows"])
+
+
 # ─── Main validate function ────────────────────────────────────────────────────
 
 def validate(state: dict) -> dict:
@@ -273,6 +296,27 @@ def validate(state: dict) -> dict:
     concepts           = state.get("concepts", [])
 
     fix, reason = needs_fix(result)
+
+    # Suspicious "No": the answer is False, but the two resources are linked in
+    # some other way. Recheck once with those facts; if still False, accept it.
+    if (result["type"] == "ask" and result["result"] is False
+            and validator_attempts < MAX_VALIDATOR_RETRIES):
+        links = _find_links(sparql)
+        facts = "".join(f"  - <{s}> <{p}> <{o}>\n" for s, p, o in links)
+        probe_context = (
+            "\nThe previous ASK query returned False, but these ACTUAL DBpedia facts link the two resources:\n"
+            + facts +
+            "If one of these facts expresses the relationship the question asks about, use its exact "
+            "property URI (dbo: or dbp:) and its direction.\n"
+            "If none of them does, do NOT use them: keep the relationship the question asks about.\n"
+        )
+        if links and probe_context != state.get("probe_context"):
+            print(f"[VALIDATOR] Suspicious No: found {len(links)} link(s). Action: RETRY_QUERY_BUILDER")
+            return {**state,
+                    "validator_action":   "retry_query_builder",
+                    "validator_reason":   "ASK returned False but the resources are linked",
+                    "probe_context":      probe_context,
+                    "validator_attempts": validator_attempts + 1}
 
     # Rule 1: result is good
     if not fix:
