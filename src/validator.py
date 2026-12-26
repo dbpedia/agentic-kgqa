@@ -182,6 +182,52 @@ def _extract_subjects(sparql: str) -> list:
     return result
 
 
+# ─── Answer type check ─────────────────────────────────────────────────────────
+
+_NUMBER_RE = re.compile(r"[-+]?\d+(\.\d+)?([eE][-+]?\d+)?")
+
+
+def _is_wrong_type(question: str, answer_type: str, result: dict) -> bool:
+    """True if the question asks for a thing but every returned value is a number.
+
+    Plain text is allowed, because DBpedia often stores names as text.
+    """
+    asks_for_thing = answer_type == "resource" or question.lower().startswith(("who ", "where "))
+    if not asks_for_thing or result["type"] != "select":
+        return False
+    values = [value for row in result["rows"] for value in row.values()]
+    return bool(values) and all(_NUMBER_RE.fullmatch(value) for value in values)
+
+
+def _format_wrong_type_context(sparql: str, result: dict) -> str:
+    """Tell the Query Builder what was wrong and which DBpedia patterns return things."""
+    value = next(value for row in result["rows"] for value in row.values())
+    out = f"\nThe previous answer was {value}. That is a number, but this question asks for a thing.\n"
+
+    # Keep the first step of a two-hop query, because the number came from the second one.
+    starts = [f"<{subj}> <{pred}> ?{var} . ?{var}" for subj, pred, var in _find_intermediate_hops(sparql)]
+    patterns = ""
+    for start in starts or [f"<{subject}>" for subject in _extract_subjects(sparql)]:
+        links = execute(f"""
+SELECT ?property (MIN(STR(?thing)) AS ?example) WHERE {{
+  {start} ?property ?thing .
+  FILTER(ISURI(?thing) && STRSTARTS(STR(?property), "http://dbpedia.org/") && !CONTAINS(STR(?property), "wiki"))
+}}
+GROUP BY ?property
+ORDER BY ?property
+""", timeout=10)
+        for row in filter(None, links.get("rows", [])):  # skip the empty row sent when nothing matches
+            patterns += f"  {start} <{row['property']}> ?answer .  # e.g. {row['example'].split('/')[-1]}\n"
+
+    if patterns:
+        out += "These patterns return things in DBpedia:\n" + patterns
+        out += "Use the pattern that answers the question, exactly as written.\n"
+    return out + (
+        "If the question asks for one kind of thing (which country, which city), you MUST also add its type, "
+        "e.g. ?answer a <http://dbpedia.org/ontology/City> .\n"
+    )
+
+
 # ─── Two-hop probe chaining ────────────────────────────────────────────────────
 
 _FIRST_HOP_TRIPLE_RE = re.compile(
@@ -271,6 +317,20 @@ def validate(state: dict) -> dict:
     result             = state.get("exec_result", {"type": "error", "message": "no result"})
     validator_attempts = state.get("validator_attempts", 0)
     concepts           = state.get("concepts", [])
+
+    # A number can't answer a question that asks for a thing, e.g. "7" for a country.
+    # Retry with that hint, and give up if the retry returns the same answer.
+    if _is_wrong_type(state.get("question", ""), state.get("answer_type", ""), result):
+        probe_context = _format_wrong_type_context(sparql, result)
+        retry = (validator_attempts < MAX_VALIDATOR_RETRIES
+                 and probe_context != state.get("probe_context"))
+        action = "retry_query_builder" if retry else "give_up"
+        print(f"[VALIDATOR] Answer is a number, but the question asks for a thing. Action: {action.upper()}")
+        return {**state,
+                "validator_action":   action,
+                "validator_reason":   "answer is a number, but the question asks for a resource",
+                "probe_context":      probe_context,
+                "validator_attempts": validator_attempts + retry}
 
     fix, reason = needs_fix(result)
 
