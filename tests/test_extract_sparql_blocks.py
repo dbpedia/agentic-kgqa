@@ -25,6 +25,11 @@ class ExtractSparqlBlockTests(unittest.TestCase):
         query = "PREFIX dbo: <http://dbpedia.org/ontology/>\nASK WHERE { ?x a dbo:Chancellor }"
         self.assertEqual(_extract_sparql(f"{ANALYSIS}\n```sparql\n{query}\n```"), query)
 
+    def test_query_block_starting_with_a_comment_is_still_first(self):
+        query = f"# people who held the office\n{QUERY}"
+        reply = f"```sparql\n{query}\n```\nAlternative:\n```sparql\nASK {{ ?x ?p ?o }}\n```"
+        self.assertEqual(_extract_sparql(reply), query)
+
     def test_no_query_block_falls_back_to_the_first_block(self):
         self.assertEqual(_extract_sparql("```\n# just a comment\n```\n```\nnot a query\n```"), "# just a comment")
 

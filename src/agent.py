@@ -314,7 +314,7 @@ def _extract_json(text):
     raise ValueError(f"Could not extract JSON from: {text[:200]}")
 
 
-_SPARQL_START = re.compile(r"\s*(PREFIX|BASE|SELECT|ASK|CONSTRUCT|DESCRIBE)\b", re.IGNORECASE)
+_SPARQL_START = re.compile(r"\s*(?:#[^\n]*\n\s*)*(PREFIX|BASE|SELECT|ASK|CONSTRUCT|DESCRIBE)\b", re.IGNORECASE)
 
 
 def _extract_sparql(text):
