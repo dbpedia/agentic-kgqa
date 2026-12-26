@@ -26,8 +26,8 @@ from src.config import (
     DBPEDIA_SPARQL_ENDPOINT,
     DEFAULT_MODEL,
     JUDGE_MODEL,
+    LLM_API_KEY,
     LLM_BASE_URL,
-    OPENROUTER_API_KEY,
 )
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
@@ -94,7 +94,7 @@ def _load_gold_cache_db25() -> dict:
 # ─── LLM client ───────────────────────────────────────────────────────────────
 def _get_judge_client():
     return OpenAI(
-        api_key=OPENROUTER_API_KEY,
+        api_key=LLM_API_KEY,
         base_url=LLM_BASE_URL,
     )
 

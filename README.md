@@ -66,7 +66,7 @@ pipenv install
 
 **2. Environment variables:**
 
-Create a `.env` file in the project root. Only the API key is required:
+Create a `.env` file in the project root. Only an API key is required:
 ```
 OPENROUTER_API_KEY=your_openrouter_api_key_here
 ```
@@ -75,6 +75,7 @@ Optional overrides (defaults shown):
 ```
 # LLM provider: any OpenAI-compatible API (OpenRouter, Groq, Ollama, vLLM, ...)
 LLM_BASE_URL=https://openrouter.ai/api/v1
+# LLM_API_KEY=your_provider_api_key  (falls back to OPENROUTER_API_KEY)
 DEFAULT_MODEL=qwen/qwen3.5-122b-a10b
 JUDGE_MODEL=anthropic/claude-sonnet-4.6
 
@@ -86,8 +87,9 @@ NEF_REDIS_HOST=your_redis_host
 NEF_REDIS_PORT=6379
 NEF_REDIS_PASSWORD=your_redis_password
 ```
-When using a provider other than OpenRouter, set `LLM_BASE_URL` to its endpoint and put
-its API key in `OPENROUTER_API_KEY`.
+When using a provider other than OpenRouter, set `LLM_BASE_URL` to its endpoint and
+`LLM_API_KEY` to its API key. If `LLM_API_KEY` is unset, `OPENROUTER_API_KEY` is used.
+Set `DEFAULT_MODEL` and `JUDGE_MODEL` to models that provider serves.
 
 **3. Build the dbo ontology index:**
 

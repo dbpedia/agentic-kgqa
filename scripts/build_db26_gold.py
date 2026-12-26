@@ -22,6 +22,9 @@ import urllib.request
 from pathlib import Path
 
 import yaml
+from dotenv import load_dotenv
+
+load_dotenv(override=True)
 
 _REPO_ROOT      = Path(__file__).parent.parent
 QUESTIONS_FILE  = _REPO_ROOT / "benchmark" / "questions_db26.yml"
