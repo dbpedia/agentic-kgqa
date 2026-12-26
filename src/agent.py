@@ -2,7 +2,6 @@
 """Agentic KGQA: translates natural language questions into SPARQL queries against DBpedia 2015-10."""
 
 import json
-import os
 import re
 import logging
 import functools
@@ -12,15 +11,17 @@ from typing import TypedDict, Optional
 
 from langgraph.graph import StateGraph, END
 from openai import OpenAI
-import dotenv
 
 from src.entity_linking import RedisEntityLinking
 from src.ontology_lookup import lookup_term
 from src import schema_introspector
 from src import query_executor as _query_executor
 from src import validator as _validator
-
-dotenv.load_dotenv(override=True)
+from src.config import (
+    DEFAULT_MODEL,
+    LLM_API_KEY,
+    LLM_BASE_URL,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -249,12 +250,10 @@ SELECT DISTINCT ?uri WHERE {
 
 def _get_llm_client():
     return OpenAI(
-        api_key=os.getenv("OPENROUTER_API_KEY"),
-        base_url="https://openrouter.ai/api/v1",
+        api_key=LLM_API_KEY,
+        base_url=LLM_BASE_URL,
     )
 
-
-DEFAULT_MODEL = "qwen/qwen3.5-122b-a10b"
 
 MODELS = [
     {"id": "google/gemini-3-flash-preview", "label": "Gemini 3 Flash Preview"},
@@ -264,6 +263,16 @@ MODELS = [
     {"id": "qwen/qwen3.5-122b-a10b", "label": "Qwen 3.5 122B"},
     {"id": "google/gemma-3-27b-it", "label": "Gemma 3 27B"},
 ]
+
+
+def _with_default_model(models: list, default: str) -> list:
+    """Return models, adding the default if missing so the UI can select it."""
+    if any(m["id"] == default for m in models):
+        return models
+    return [{"id": default, "label": default}, *models]
+
+
+MODELS = _with_default_model(MODELS, DEFAULT_MODEL)
 
 
 MAX_OUTPUT_TOKENS = 2048  # SPARQL queries are short — cap output to avoid runaway generation

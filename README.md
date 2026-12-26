@@ -66,16 +66,30 @@ pipenv install
 
 **2. Environment variables:**
 
-Create a `.env` file in the project root:
+Create a `.env` file in the project root. Only an API key is required:
 ```
 OPENROUTER_API_KEY=your_openrouter_api_key_here
+```
+
+Optional overrides (defaults shown):
+```
+# LLM provider: any OpenAI-compatible API (OpenRouter, Groq, Ollama, vLLM, ...)
+LLM_BASE_URL=https://openrouter.ai/api/v1
+# LLM_API_KEY=your_provider_api_key  (falls back to OPENROUTER_API_KEY)
+DEFAULT_MODEL=qwen/qwen3.5-122b-a10b
+JUDGE_MODEL=anthropic/claude-sonnet-4.6
+
+# DBpedia SPARQL endpoint
+DBPEDIA_SPARQL_ENDPOINT=http://research.liberai.org:7878/sparql
+
+# Redis entity linking (see step 4)
 NEF_REDIS_HOST=your_redis_host
 NEF_REDIS_PORT=6379
 NEF_REDIS_PASSWORD=your_redis_password
 ```
-LLM calls go through OpenRouter by default. To use a different OpenAI-compatible
-provider (local, Bedrock, etc.), edit `_get_llm_client()` in `src/agent.py` and
-`_get_judge_client()` in `src/evaluate.py`.
+When using a provider other than OpenRouter, set `LLM_BASE_URL` to its endpoint and
+`LLM_API_KEY` to its API key. If `LLM_API_KEY` is unset, `OPENROUTER_API_KEY` is used.
+Set `DEFAULT_MODEL` and `JUDGE_MODEL` to models that provider serves.
 
 **3. Build the dbo ontology index:**
 
@@ -94,9 +108,9 @@ directly from the name, with lower linking accuracy.
 
 **5. DBpedia endpoint:**
 
-All queries go to `http://research.liberai.org:7878/sparql`. To point at a different
-endpoint, update the `ENDPOINT` constant in `src/sparql_client.py`, `src/evaluate.py`,
-`scripts/build_db26_gold.py`, and `scripts/build_db25_gold.py`.
+Queries go to `http://research.liberai.org:7878/sparql` by default. To use a different
+endpoint, set `DBPEDIA_SPARQL_ENDPOINT` in `.env`. This applies to the pipeline, the
+evaluation harness, and the gold-cache scripts.
 
 ---
 
