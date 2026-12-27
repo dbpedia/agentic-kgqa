@@ -369,6 +369,8 @@ class KGQAState(TypedDict):
     exec_result:      dict
     exec_attempts:    int    # total executor attempts across all tries
     exec_fallback:    Optional[str]  # None | "dbo_to_dbp"
+    best_sparql:      str    # last SPARQL that ran without error
+    best_result:      dict
 
     # Validator node output (see src/validator.py)
     validator_action:    str    # "pass" | "retry_query_builder" | "give_up"
@@ -591,12 +593,16 @@ def query_executor_node(state: KGQAState, client, model: Optional[str] = None) -
 
     out = _query_executor.run(sparql)
 
-    return {
+    update = {
         "sparql_final":  out["sparql"],
         "exec_result":   out["result"],
         "exec_attempts": prev_attempts + out["attempts"],
         "exec_fallback": out["fallback"],
     }
+    if out["result"].get("type") != "error":
+        update["best_sparql"] = out["sparql"]
+        update["best_result"] = out["result"]
+    return update
 
 
 def validator_node(state: KGQAState) -> dict:
