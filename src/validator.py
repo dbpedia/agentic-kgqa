@@ -57,9 +57,12 @@ ENABLE_TYPE_AWARE_PROBE_FILTERING = True
 def _probe_keyword(subject: str, concept: str, require_uri_value: bool = False) -> list:
     """Stage 1: keyword-filtered dbp: probe for a single subject x concept pair.
 
-    When require_uri_value is True, an additional ISURI(?o) filter is applied
-    so only properties with a joinable URI value come back -- used when this
-    subject's property will become the intermediate variable of a second hop.
+    When require_uri_value is True, an additional ISURI(?value) filter is
+    applied so only properties with a joinable URI value come back -- used when
+    this subject's property will become the intermediate variable of a second hop.
+
+    Returns one example value per property, so LIMIT counts properties and a
+    property with many values cannot hide the others.
     """
     keywords = [w.lower() for w in re.split(r"\s+", concept) if len(w) > 2]
     if not keywords:
@@ -68,13 +71,14 @@ def _probe_keyword(subject: str, concept: str, require_uri_value: bool = False) 
     filter_parts = " || ".join(
         f'CONTAINS(LCASE(STR(?p)), "{kw}")' for kw in keywords
     )
-    uri_filter = "FILTER(ISURI(?o))\n  " if require_uri_value else ""
+    uri_filter = "FILTER(ISURI(?value))\n  " if require_uri_value else ""
     query = f"""
-SELECT DISTINCT ?p ?o WHERE {{
-  <{subject}> ?p ?o .
+SELECT ?p (SAMPLE(?value) AS ?o) WHERE {{
+  <{subject}> ?p ?value .
   FILTER(STRSTARTS(STR(?p), "http://dbpedia.org/property/"))
   {uri_filter}FILTER({filter_parts})
 }}
+GROUP BY ?p
 LIMIT 10
 """
     return _extract_props(execute(query, timeout=10))
@@ -84,14 +88,16 @@ def _probe_unfiltered(subject: str, require_uri_value: bool = False) -> list:
     """Stage 2 fallback: list ALL dbp: properties for a subject.
 
     When require_uri_value is True, only properties with a joinable URI value
-    are returned -- see _probe_keyword for why this matters.
+    are returned -- see _probe_keyword for why this matters, and for why the
+    query returns one example value per property.
     """
-    uri_filter = "FILTER(ISURI(?o))\n  " if require_uri_value else ""
+    uri_filter = "FILTER(ISURI(?value))\n  " if require_uri_value else ""
     query = f"""
-SELECT DISTINCT ?p ?o WHERE {{
-  <{subject}> ?p ?o .
+SELECT ?p (SAMPLE(?value) AS ?o) WHERE {{
+  <{subject}> ?p ?value .
   FILTER(STRSTARTS(STR(?p), "http://dbpedia.org/property/"))
   {uri_filter}}}
+GROUP BY ?p
 LIMIT {UNFILTERED_PROBE_LIMIT}
 """
     return _extract_props(execute(query, timeout=10))
