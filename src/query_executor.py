@@ -81,5 +81,9 @@ def run(sparql: str) -> dict:
         print(f"[EXECUTOR] dbo->dbp swap succeeded: {_summarise(swap_result)}")
         return {"sparql": swapped, "result": swap_result, "attempts": 2, "fallback": "dbo_to_dbp"}
 
+    if swap_result["type"] == "error" and result["type"] != "error":
+        print(f"[EXECUTOR] dbo->dbp swap errored ({reason2}). Keeping original result. Passing to Validator.")
+        return {"sparql": sparql, "result": result, "attempts": 2, "fallback": None}
+
     print(f"[EXECUTOR] dbo->dbp swap also failed ({reason2}). Passing to Validator.")
     return {"sparql": swapped, "result": swap_result, "attempts": 2, "fallback": "dbo_to_dbp"}

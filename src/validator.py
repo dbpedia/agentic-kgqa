@@ -266,7 +266,25 @@ def _strip_disambiguation_suffix(uri: str):
 # ─── Main validate function ────────────────────────────────────────────────────
 
 def validate(state: dict) -> dict:
-    """Inspect the execution result and decide the next action."""
+    """Inspect the execution result and decide the next action.
+
+    On give_up after a SPARQL error, return the last query that ran instead.
+    """
+    out = _decide(state)
+    best_sparql = state.get("best_sparql")
+    if (out.get("validator_action") == "give_up"
+            and out.get("exec_result", {}).get("type") == "error"
+            and best_sparql):
+        print(f"[VALIDATOR] Giving up on an error. Returning last query that ran "
+              f"({_summarise(state['best_result'])}).")
+        out = {**out,
+               "sparql_final": best_sparql,
+               "exec_result":  state["best_result"]}
+    return out
+
+
+def _decide(state: dict) -> dict:
+    """Decide the next action from the latest execution result."""
     sparql             = state.get("sparql_final", "")
     result             = state.get("exec_result", {"type": "error", "message": "no result"})
     validator_attempts = state.get("validator_attempts", 0)
