@@ -691,12 +691,16 @@ def _disambiguate(client, question: str, mention: str, candidates: list, model: 
             print(f"[LLM] Disambiguation response was None, retrying (attempt {dis_attempt+1}/3)...")
         if answer is None:
             return candidates
-        idx = int(answer.strip()) - 1
+        # Models often decorate the number ("2.", "**2**", "Candidate 2").
+        match = re.search(r"\d+", answer)
+        idx = int(match.group()) - 1 if match else -1
         if 0 <= idx < len(candidates):
             selected = candidates.pop(idx)
             candidates.insert(0, selected)
-    except Exception:
-        pass
+        else:
+            logger.warning("Unusable disambiguation reply for %r: %r", mention, answer)
+    except Exception as e:
+        logger.warning("Disambiguation failed for %r: %s", mention, e)
     return candidates
 
 
