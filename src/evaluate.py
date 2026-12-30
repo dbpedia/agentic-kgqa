@@ -285,6 +285,22 @@ def _prf(gen: dict, exp: dict) -> tuple:
     return 0.0, 0.0, 0.0
 
 
+def _gold_failed(exp: dict) -> bool:
+    """True when the gold query gave nothing to compare with: it failed (HTTP 400, timeout)
+    or returned no rows. _prf scores such a question 0 whatever the pipeline returns."""
+    return exp.get("type") == "error" or (exp.get("type") == "select" and not exp.get("rows"))
+
+
+def _gold_failed_summary(results: list) -> dict:
+    """avg_f1 counts questions with a failed gold as 0. Name them, and give the F1 over the rest."""
+    failed = [r["question_id"] for r in results if r.get("gold_failed")]
+    scored = [r["f1"] for r in results if not r.get("gold_failed")]
+    return {
+        "gold_failed_ids":   failed,
+        "avg_f1_valid_gold": round(sum(scored) / len(scored), 4) if scored else 0.0,
+    }
+
+
 # ─── Main evaluation function ─────────────────────────────────────────────────
 def evaluate_pipeline(
     n:         int = 10,
@@ -433,6 +449,7 @@ def evaluate_pipeline(
             "precision":          precision,
             "recall":             recall,
             "f1":                 f1,
+            "gold_failed":        _gold_failed(exp_result),
             "comparison":         comparison,
             "gen_result":         gen_result,
             "exp_result":         exp_result,
@@ -444,6 +461,7 @@ def evaluate_pipeline(
     avg_prec = round(total_precision / total, 4) if total else 0.0
     avg_rec  = round(total_recall    / total, 4) if total else 0.0
     avg_steps = round(total_steps     / total, 2) if total else 0.0
+    gold      = _gold_failed_summary(results)
 
     # Median and mode of steps
     sorted_steps   = sorted(steps_list)
@@ -471,6 +489,9 @@ def evaluate_pipeline(
     print(f"  Avg Precision:     {avg_prec}")
     print(f"  Avg Recall:        {avg_rec}")
     print(f"  Avg F1:            {avg_f1}")
+    if gold["gold_failed_ids"]:
+        print(f"  Gold failed:       {gold['gold_failed_ids']} (scored 0 in Avg F1)")
+        print(f"  Avg F1 valid gold: {gold['avg_f1_valid_gold']}")
     print(f"  Avg steps/question:{avg_steps}")
     print(f"  Median steps:      {median_steps}")
     print(f"  Mode steps:        {mode_steps}")
@@ -497,6 +518,8 @@ def evaluate_pipeline(
             "avg_precision":              avg_prec,
             "avg_recall":                 avg_rec,
             "avg_f1":                     avg_f1,
+            "avg_f1_valid_gold":          gold["avg_f1_valid_gold"],
+            "gold_failed_ids":            gold["gold_failed_ids"],
             "avg_steps_per_question":      avg_steps,
             "median_steps_per_question":    median_steps,
             "mode_steps_per_question":      mode_steps,
