@@ -35,7 +35,7 @@ async def startup():
 
 
 @app.get("/answer")
-async def get_answer(question: str, dataset: str):
+def get_answer(question: str, dataset: str):
     if dataset not in KNOWN_DATASETS:
         raise fastapi.HTTPException(404, "Unknown dataset")
 
@@ -85,7 +85,7 @@ def _resolve_model_slug(model_slug: str) -> str:
 
 
 @app.get("/m/{model_slug}/answer")
-async def model_get_answer(model_slug: str, question: str, dataset: str):
+def model_get_answer(model_slug: str, question: str, dataset: str):
     model_id = _resolve_model_slug(model_slug)
     if dataset not in KNOWN_DATASETS:
         raise fastapi.HTTPException(404, "Unknown dataset")
