@@ -23,6 +23,7 @@ Index files (built by scripts/build_ontology_index.py):
 """
 
 import json
+import threading
 from pathlib import Path
 
 import torch
@@ -37,9 +38,15 @@ _nomic_model   = None
 _embeddings    = None
 _uris          = None
 _labels        = None
+_load_lock     = threading.Lock()
 
 
 def _load_index():
+    with _load_lock:
+        _load_index_once()
+
+
+def _load_index_once():
     global _nomic_model, _embeddings, _uris, _labels
     if _embeddings is not None:
         return

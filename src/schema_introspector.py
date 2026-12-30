@@ -11,6 +11,7 @@ Requires:
     resources/dbpedia-20250806.owl.rdf -- DBpedia OWL ontology file (included in the repo).
 """
 
+import threading
 from pathlib import Path
 
 import rdflib
@@ -18,9 +19,15 @@ from rdflib.namespace import RDFS
 
 OWL_FILE   = Path(__file__).parent.parent / "resources" / "dbpedia-20250806.owl.rdf"
 _owl_graph = None
+_load_lock = threading.Lock()
 
 
 def _load_owl():
+    with _load_lock:
+        _load_owl_once()
+
+
+def _load_owl_once():
     global _owl_graph
     if _owl_graph is not None:
         return
