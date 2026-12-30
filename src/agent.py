@@ -82,6 +82,11 @@ Rules:
   this exact entity - it always overrides any prior dbo: guess, because a property with no data is
   useless regardless of how well it matched semantically. Do not repeat the same dbo: property, or the
   same dbp: property, that previously returned zero results on an earlier attempt for this question.
+  ANSWER FEEDBACK (applies whenever "A previous query returned a result that does not answer the
+  question" appears below): that query DID return data, but the wrong data. Fix the stated problem: it
+  may need a different property, triple direction, type constraint or number of hops, and this takes
+  priority over the analysis fields if they conflict. You may use any dbo: candidate, or a dbp: property
+  listed below, whichever fits the question best; keep the parts of the query that were not at fault.
 - AGGREGATION: Use the aggregator field from the analysis:
   COUNT -> SELECT (COUNT(DISTINCT ?var) AS ?count) WHERE  <-- ALWAYS use this exact syntax for counts
   SUM -> SELECT (SUM(?var) AS ?total) WHERE
@@ -376,6 +381,8 @@ class KGQAState(TypedDict):
     validator_attempts:  int
     probe_results:       dict   # {subject: {concept: [(uri, value)]}}
     probe_context:       str    # formatted probe context for QB retry
+    answer_feedback:     str    # why the answer check rejected a previous query
+    best_answer:         Optional[dict]  # best rejected result: {rank, sparql, result, fallback}
     num_hops:            int    # number of relationship hops (1=single, 2+=multi-hop)
 
 
@@ -565,6 +572,8 @@ def query_builder_node(state: KGQAState, client, model: Optional[str] = None) ->
     )
     if probe_context:
         user_content += probe_context + "\n"
+    if state.get("answer_feedback"):
+        user_content += state["answer_feedback"] + "\n"
     user_content += "Output ONLY the SPARQL query."
 
     messages = [
@@ -599,17 +608,20 @@ def query_executor_node(state: KGQAState, client, model: Optional[str] = None) -
     }
 
 
-def validator_node(state: KGQAState) -> dict:
+def validator_node(state: KGQAState, client, model: Optional[str] = None) -> dict:
     """Validator node: inspect execution result and decide next action.
 
     Delegates entirely to src/validator.py. Possible actions:
       pass                -- result is good, route to END
-      retry_query_builder -- probe found data, route back to query_builder
+      retry_query_builder -- probe found data or the answer check rejected the
+                             result, route back to query_builder
       give_up             -- max retries reached or no probe data, route to END
     Returns partial state update.
     """
     print(f"\n[VALIDATOR] Checking result...")
-    return _validator.validate(state)
+    model = model or state.get("model") or DEFAULT_MODEL
+    return _validator.validate(
+        state, llm=lambda messages: _chat(client, messages, model=model, max_tokens=1024))
 
 
 # ─── Formatting helpers (module-level for use by node functions) ──────────────
@@ -801,9 +813,12 @@ class KGQAAgent:
             yield ("step_start", {"step": step_id, "label": label})
 
             state.update(query_executor_node(state, client, model=model))
-            exec_result = state.get("exec_result", {})
+            executed_sparql = state.get("sparql_final")
 
-            state.update(validator_node(state))
+            # Read exec_result only after the Validator: on give_up it may
+            # have restored an earlier query and its result.
+            state.update(validator_node(state, client, model=model))
+            exec_result = state.get("exec_result", {})
             action = state.get("validator_action", "give_up")
             reason = state.get("validator_reason", "")
 
@@ -822,6 +837,7 @@ class KGQAAgent:
                 "exec_attempts":    state.get("exec_attempts", 0),
                 "validator_action": action,
                 "probe_results":    state.get("probe_results", {}),
+                "restored_query":   state["sparql_final"] if state.get("sparql_final") != executed_sparql else None,
             }
 
             if action == "pass":
@@ -867,6 +883,7 @@ def build_graph(redis_el=None, model: Optional[str] = None):
     bound_entity_linker = functools.partial(entity_linker_node, redis_el=redis_el, client=client, model=model)
     bound_query_builder = functools.partial(query_builder_node, client=client, model=model)
     bound_query_executor = functools.partial(query_executor_node, client=client, model=model)
+    bound_validator      = functools.partial(validator_node,      client=client, model=model)
 
     # Build the graph
     graph = StateGraph(KGQAState)
@@ -877,7 +894,7 @@ def build_graph(redis_el=None, model: Optional[str] = None):
     graph.add_node("ontology_explorer", ontology_explorer_node)
     graph.add_node("query_builder",     bound_query_builder)
     graph.add_node("query_executor",    bound_query_executor)
-    graph.add_node("validator",         validator_node)
+    graph.add_node("validator",         bound_validator)
 
     # Linear edges: planner -> entity_linker -> ontology_explorer -> query_builder -> executor -> validator
     graph.set_entry_point("planner")

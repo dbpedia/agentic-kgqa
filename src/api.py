@@ -336,6 +336,9 @@ function formatExecution(d) {
   if (d.exec_fallback) meta += `Fallback: ${d.exec_fallback}\\n`;
   if (d.exec_attempts != null) meta += `Executor attempts (total): ${d.exec_attempts}\\n`;
   if (d.validator_action) meta += `Validator action: ${d.validator_action}\\n`;
+  const hasAnswer = data && (data.type === 'ask' || (data.type === 'select' && data.rows.length > 0));
+  if (problem && hasAnswer) meta += `Problem: ${problem}\\n`;
+  if (d.restored_query) meta += `Using earlier query:\\n${d.restored_query}\\n`;
   const probeText = formatProbeResults(d.probe_results);
   if (probeText) meta += probeText;
   if (meta) meta += '\\n';
