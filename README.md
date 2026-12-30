@@ -27,7 +27,7 @@ The pipeline consists of six LangGraph nodes that run in sequence:
 3. **Ontology Explorer** — Looks up the top-15 most semantically similar dbo: properties for each concept using a Nomic Embed v1.5 cosine index, then enriches each candidate with rdfs:domain, rdfs:range, and rdfs:label from the DBpedia OWL ontology file via the Schema Introspector
 4. **Query Builder** — Generates a SPARQL query using the linked entities and ontology candidates, treating `num_hops` from the Planner as a hard constraint on query structure
 5. **Query Executor** — Executes the query against the DBpedia endpoint with a class-safe deterministic dbo: to dbp: namespace swap as a first-level fallback
-6. **Validator** — Inspects the result and either passes, retries the Query Builder with live agentic probe context, or gives up
+6. **Validator** — Inspects the result and either passes, retries the Query Builder with live agentic probe context, or gives up. A non-empty result must also pass an answer check (shape rules, then an LLM review of sample rows and their types); if rejected, the reason is fed back to the Query Builder, and the best earlier result is kept in case no retry is accepted
 
 ![Pipeline flow diagram](images/flow.png)
 
@@ -163,7 +163,8 @@ and what would move F1 beyond the current best, see `docs/final-results-analysis
 | `src/agent.py` | LangGraph pipeline: all node functions, `KGQAState`, `build_graph()` |
 | `src/sparql_client.py` | Centralised SPARQL execution |
 | `src/query_executor.py` | Query execution with the dbo->dbp swap |
-| `src/validator.py` | Validator node: agentic probe, dead URI detection, two-hop probe chaining, type-aware filtering |
+| `src/answer_check.py` | Answer check used by the Validator: shape rules and LLM review of non-empty results |
+| `src/validator.py` | Validator node: answer check with feedback, agentic probe, dead URI detection, two-hop probe chaining, type-aware filtering |
 | `src/ontology_lookup.py` | dbo: embedding index lookup (Nomic Embed v1.5) |
 | `src/schema_introspector.py` | OWL metadata enrichment (domain, range, label) |
 | `src/entity_linking.py` | Redis-based entity linking |

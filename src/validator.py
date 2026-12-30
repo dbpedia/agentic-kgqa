@@ -8,7 +8,9 @@ Architecture:
     properties for the subject entities in the failing query
   - Passes probe results back to Query Builder for a smarter retry
   - MAX_RETRIES = 2 (Validator retries, not executor retries)
-  - After MAX_RETRIES, gives up and returns best effort
+  - A non-empty result must also pass the answer check (src/answer_check.py);
+    if it is rejected, the reason goes back to the Query Builder
+  - After MAX_RETRIES, gives up and returns the best result seen
 
 Probe strategy (two stages per subject x concept pair):
   Stage 1 -- keyword-filtered probe: search dbp: properties whose name
@@ -24,12 +26,14 @@ Probe strategy (two stages per subject x concept pair):
 
 Actions:
   "pass"                -- result is good
-  "retry_query_builder" -- probe found data, retry QB with enriched context
+  "retry_query_builder" -- probe found data or the answer check rejected the
+                           result, retry QB with enriched context
   "give_up"             -- max retries reached or probe found nothing
 """
 
 import re
 
+from src import answer_check
 from src.sparql_client import execute, needs_fix
 
 MAX_VALIDATOR_RETRIES  = 2
@@ -50,6 +54,11 @@ ENABLE_TWO_HOP_PROBE_CHAINING = True
 # intermediate entities (their property IS the final answer, which is often
 # a literal). Set to False to instantly revert -- no other code needs to change.
 ENABLE_TYPE_AWARE_PROBE_FILTERING = True
+
+# Feature flag: answer check. When True, a non-empty result is only passed if
+# it also fits the question (see src/answer_check.py). Set to False to accept
+# any non-empty result.
+ENABLE_ANSWER_CHECK = True
 
 
 # ─── Agentic Probe ────────────────────────────────────────────────────────────
@@ -147,7 +156,16 @@ def _probe_dbpedia(subjects: list, concepts: list, uri_required_subjects: set = 
     return found
 
 
-def _format_probe_context(probe_results: dict) -> str:
+# The Query Builder's system prompt keys its LIVE PROBE OVERRIDE rule on this
+# heading: the previous property had no data, so a probed one must be used.
+_PROBE_HEADING = "ACTUAL DBpedia properties found via live probe (use these instead of guessing):"
+
+# After a rejected answer the previous property did have data, so the override
+# must not apply and the properties are only offered as options.
+_PROBE_HINT_HEADING = "Other dbp: properties these entities have (optional, use only if one fits the question):"
+
+
+def _format_probe_context(probe_results: dict, heading: str = _PROBE_HEADING) -> str:
     """Format probe results for the Query Builder retry prompt.
 
     Grouped by subject first so the LLM can see which property belongs to
@@ -155,7 +173,7 @@ def _format_probe_context(probe_results: dict) -> str:
     """
     if not probe_results:
         return ""
-    out = "\nACTUAL DBpedia properties found via live probe (use these instead of guessing):\n"
+    out = f"\n{heading}\n"
     for subject, by_concept in probe_results.items():
         subject_name = subject.split("/")[-1].replace("_", " ")
         out += f'  Subject <{subject}> ("{subject_name}"):\n'
@@ -263,10 +281,86 @@ def _strip_disambiguation_suffix(uri: str):
     return f"{prefix}/resource/{cleaned}"
 
 
+# ─── Answer check ─────────────────────────────────────────────────────────────
+
+def _check_answer(state: dict, llm) -> tuple:
+    """Run the answer check. Returns (problem or None, rank).
+
+    rank orders rejected results: one that at least has the right shape (1)
+    beats one that does not (0).
+    """
+    result  = state["exec_result"]
+    problem = answer_check.check_shape(state.get("answer_type", ""), result)
+    if problem:
+        return problem, 0
+    if llm is None:
+        return None, 1
+    return answer_check.review(state.get("question", ""), state.get("sparql_final", ""), result, llm), 1
+
+
+def _reject_answer(state: dict, problem: str, rank: int) -> dict:
+    """Remember a rejected result as a fallback and retry the Query Builder
+    with the reason, or give up if no retries are left."""
+    attempts = state.get("validator_attempts", 0)
+    sparql   = state.get("sparql_final", "")
+    best     = state.get("best_answer")
+    # On a tie the earlier result wins, so retries never replace the original
+    # answer with another one that was also rejected.
+    if not best or rank > best["rank"]:
+        best = {"rank": rank, "sparql": sparql, "result": state["exec_result"],
+                "fallback": state.get("exec_fallback")}
+    state = {**state, "best_answer": best}
+
+    if attempts >= MAX_VALIDATOR_RETRIES:
+        print("[VALIDATOR] Max retries reached. Action: GIVE_UP")
+        return {**state,
+                "validator_action": "give_up",
+                "validator_reason": f"answer check failed after {attempts} retries: {problem}"}
+
+    # No URI-only filtering here: the properties are hints alongside the
+    # feedback, not the sole basis for the retry.
+    subjects = _extract_subjects(sparql)
+    if ENABLE_TWO_HOP_PROBE_CHAINING and state.get("num_hops", 1) >= 2:
+        subjects += [u for u in _resolve_intermediate_entities(sparql) if u not in subjects]
+    probe_results = _probe_dbpedia(subjects, state.get("concepts", []))
+
+    print("[VALIDATOR] Action: RETRY_QUERY_BUILDER")
+    return {**state,
+            "validator_action":   "retry_query_builder",
+            "validator_reason":   f"answer check failed: {problem}",
+            "answer_feedback":    (f"\nA previous query returned a result that does not answer the question.\n"
+                                   f"Previous query:\n{sparql}\n"
+                                   f"Problem: {problem}\n"
+                                   f"Write a different query that fixes this problem.\n"),
+            "probe_results":      probe_results,
+            "probe_context":      _format_probe_context(probe_results, _PROBE_HINT_HEADING),
+            "validator_attempts": attempts + 1}
+
+
 # ─── Main validate function ────────────────────────────────────────────────────
 
-def validate(state: dict) -> dict:
-    """Inspect the execution result and decide the next action."""
+def validate(state: dict, llm=None) -> dict:
+    """Inspect the execution result and decide the next action.
+
+    llm: callable(messages) -> reply text, used by the answer check. Without
+    it only the deterministic shape rules run.
+
+    When giving up, falls back to the best rejected result, if any, so a
+    failed retry never loses an answer an earlier attempt had found.
+    """
+    out  = _decide(state, llm)
+    best = out.get("best_answer")
+    if out["validator_action"] == "give_up" and best and best["sparql"] != out.get("sparql_final"):
+        print("[VALIDATOR] Falling back to the best earlier result")
+        out = {**out,
+               "sparql_final":     best["sparql"],
+               "exec_result":      best["result"],
+               "exec_fallback":    best["fallback"],
+               "validator_reason": f"{out['validator_reason']} (using an earlier result)"}
+    return out
+
+
+def _decide(state: dict, llm) -> dict:
     sparql             = state.get("sparql_final", "")
     result             = state.get("exec_result", {"type": "error", "message": "no result"})
     validator_attempts = state.get("validator_attempts", 0)
@@ -274,8 +368,13 @@ def validate(state: dict) -> dict:
 
     fix, reason = needs_fix(result)
 
-    # Rule 1: result is good
+    # Rule 1: result is non-empty -- pass it if it also answers the question
     if not fix:
+        if ENABLE_ANSWER_CHECK:
+            problem, rank = _check_answer(state, llm)
+            if problem:
+                print(f"[VALIDATOR] Answer check failed: {problem}")
+                return _reject_answer(state, problem, rank)
         print(f"[VALIDATOR] Result is good ({_summarise(result)}). Action: PASS")
         return {**state,
                 "validator_action":   "pass",
