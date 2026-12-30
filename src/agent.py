@@ -314,12 +314,16 @@ def _extract_json(text):
     raise ValueError(f"Could not extract JSON from: {text[:200]}")
 
 
+_SPARQL_START = re.compile(r"\s*(?:#[^\n]*\n\s*)*(PREFIX|BASE|SELECT|ASK|CONSTRUCT|DESCRIBE)\b", re.IGNORECASE)
+
+
 def _extract_sparql(text):
     """Extract SPARQL query from LLM response text."""
-    # Try code block first
-    match = re.search(r"```(?:sparql)?\s*(.*?)\s*```", text, re.DOTALL)
-    if match:
-        return match.group(1).strip()
+    # Try code blocks first. Prefer the first one that holds a query: a model may put
+    # its analysis in a ```json block before the ```sparql block.
+    blocks = [m.group(1) for m in re.finditer(r"```(?:sparql)?\s*(.*?)\s*```", text, re.DOTALL)]
+    if blocks:
+        return next((b for b in blocks if _SPARQL_START.match(b)), blocks[0]).strip()
     # Otherwise strip explanation lines and return the rest
     lines = text.strip().split("\n")
     sparql_lines = []
