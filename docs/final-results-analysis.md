@@ -196,6 +196,6 @@ pipeline's limits are consistent and explainable rather than model-specific quir
 
 5. **Reducing non-determinism.** Category B and most of the single-model failures are
    not capability gaps, the fixes already exist and are verified to work. The next
-   lever is running a question multiple times and taking a majority result, or lowering
-   temperature further if the provider allows it, since the right answer is already
-   reachable, just not reliably reached on every attempt.
+   lever is running a question multiple times and taking a majority result. Lowering
+   the temperature is not an option, since every LLM call already uses `temperature=0`.
+   The right answer is already reachable, just not reliably reached on every attempt.
