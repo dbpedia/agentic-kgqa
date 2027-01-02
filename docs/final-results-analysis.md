@@ -162,8 +162,8 @@ overlaps with gold without being an exact match.
 | B | Known fixes that did not trigger reliably | 5 |
 | C | Probe directionality limitation | 2 |
 | D | Entity linking or disambiguation gap | 3 |
-| E | Complex multi-condition or multi-hop join | 6 
-|
+| E | Complex multi-condition or multi-hop join | 6 |
+
 | F | Complex aggregation or counting edge case | 5 |
 | G | Partial credit, near miss | 6 |
 
